@@ -10,6 +10,7 @@ using Qx.Presentation.Runtime;
 using Qx.Presentation.Services.Game;
 using Qx.Presentation.Services.Runs;
 using Qx.Presentation.Threading;
+using Qx.Protocol;
 using Qx.Scripter;
 using GameSession = Qx.Interception.Session;
 
@@ -229,7 +230,7 @@ public sealed class SessionStatusService : ISessionStatusService, IAlwaysOn, IDi
             extension.IsInterceptorConnected,
             gearth_port,
             extension.IsConnected,
-            session is null ? "" : "Flash",
+            session is null ? "" : session.Client is WireClient.Html5 ? "HTML5" : "Flash",
             session?.HotelVersion ?? "",
             room.InRoom,
             room.Id,

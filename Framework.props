@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <QxFrameworkVersion>0.1.5</QxFrameworkVersion>
-    <QxDocumentationRevision>fbd3ba7916486410240043663a9259e9698b0f88</QxDocumentationRevision>
+    <QxFrameworkVersion>0.1.6</QxFrameworkVersion>
+    <QxDocumentationRevision>6f4eb06c26bd72488ba17fcbc9c8208ea4cfffe5</QxDocumentationRevision>
     <QxDocumentationSource>$(MSBuildThisFileDirectory)artifacts/framework-docs/$(QxDocumentationRevision)/website/docs</QxDocumentationSource>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
