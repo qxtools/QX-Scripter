@@ -14,6 +14,7 @@ public sealed class ActivityLog : IAlwaysOn, IDisposable
     readonly IGameGateway _gateway;
     readonly IUiDispatcher _dispatcher;
     readonly TimeProvider _time;
+    readonly IDisposable? _runtime_hook;
     readonly List<ActivityEntry> _entries = [];
     readonly Dictionary<int, (Id UserId, bool Active)> _trades = [];
     readonly Lock _trade_gate = new();
@@ -26,12 +27,34 @@ public sealed class ActivityLog : IAlwaysOn, IDisposable
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _time = time ?? throw new ArgumentNullException(nameof(time));
-        RoomManager room = gateway.Game.Room;
+        if (gateway is GameGateway live)
+        {
+            _runtime_hook = live.WhenReady(AttachRoom, DetachRoom);
+        }
+        else
+        {
+            AttachRoom(gateway.Game);
+        }
+    }
+
+    void AttachRoom(GameState game)
+    {
+        RoomManager room = game.Room;
         room.Entered += OnEntered;
         room.RoomDataUpdated += OnRoomData;
         room.AvatarsAdded += OnArrived;
         room.AvatarRemoved += OnLeft;
         room.AvatarUpdated += OnAvatarUpdated;
+    }
+
+    void DetachRoom(GameState game)
+    {
+        RoomManager room = game.Room;
+        room.Entered -= OnEntered;
+        room.RoomDataUpdated -= OnRoomData;
+        room.AvatarsAdded -= OnArrived;
+        room.AvatarRemoved -= OnLeft;
+        room.AvatarUpdated -= OnAvatarUpdated;
     }
 
     public event Action<ActivityEntry>? Added;
@@ -84,12 +107,10 @@ public sealed class ActivityLog : IAlwaysOn, IDisposable
         if (_disposed)
             return;
         _disposed = true;
-        RoomManager room = _gateway.Game.Room;
-        room.Entered -= OnEntered;
-        room.RoomDataUpdated -= OnRoomData;
-        room.AvatarsAdded -= OnArrived;
-        room.AvatarRemoved -= OnLeft;
-        room.AvatarUpdated -= OnAvatarUpdated;
+        if (_runtime_hook is not null)
+            _runtime_hook.Dispose();
+        else
+            DetachRoom(_gateway.Game);
     }
 
     void Add(ActivityEntry entry)

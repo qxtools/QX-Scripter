@@ -530,11 +530,23 @@ public sealed partial class FriendsViewModel : PageViewModel
         ShowState();
     }
 
-    void OnRoomChanged() => _room_changed.Raise();
+    void OnRoomChanged()
+    {
+        if (IsActive)
+            _room_changed.Raise();
+    }
 
-    void OnAvatarsAdded(IReadOnlyList<Avatar> added) => _room_changed.Raise();
+    void OnAvatarsAdded(IReadOnlyList<Avatar> added)
+    {
+        if (IsActive)
+            _room_changed.Raise();
+    }
 
-    void OnAvatarRemoved(Avatar removed) => _room_changed.Raise();
+    void OnAvatarRemoved(Avatar removed)
+    {
+        if (IsActive)
+            _room_changed.Raise();
+    }
 
     static bool Reportable(Exception error) =>
         error is GameUnavailableException or InvalidOperationException or TimeoutException;

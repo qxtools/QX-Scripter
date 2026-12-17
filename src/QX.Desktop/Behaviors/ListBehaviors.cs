@@ -1,6 +1,6 @@
 using System.Collections;
+using System.Runtime.CompilerServices;
 using System.Windows.Input;
-using Avalonia.Collections;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -21,7 +21,7 @@ public static class ListBehaviors
         AvaloniaProperty.RegisterAttached<Control, bool>("ClearOnDismiss", typeof(ListBehaviors));
 
     public static readonly AttachedProperty<SortRefreshRequest?> SortRefreshProperty =
-        AvaloniaProperty.RegisterAttached<DataGrid, SortRefreshRequest?>("SortRefresh", typeof(ListBehaviors));
+        AvaloniaProperty.RegisterAttached<Control, SortRefreshRequest?>("SortRefresh", typeof(ListBehaviors));
 
     public static readonly AttachedProperty<ScrollRequest?> ScrollProperty =
         AvaloniaProperty.RegisterAttached<Control, ScrollRequest?>("Scroll", typeof(ListBehaviors));
@@ -36,7 +36,7 @@ public static class ListBehaviors
         AvaloniaProperty.RegisterAttached<Control, IDisposable?>("SelectionLink", typeof(ListBehaviors));
 
     static readonly AttachedProperty<IDisposable?> SortLinkProperty =
-        AvaloniaProperty.RegisterAttached<DataGrid, IDisposable?>("SortLink", typeof(ListBehaviors));
+        AvaloniaProperty.RegisterAttached<Control, IDisposable?>("SortLink", typeof(ListBehaviors));
 
     static readonly AttachedProperty<IDisposable?> ScrollLinkProperty =
         AvaloniaProperty.RegisterAttached<Control, IDisposable?>("ScrollLink", typeof(ListBehaviors));
@@ -50,7 +50,7 @@ public static class ListBehaviors
     static ListBehaviors()
     {
         SelectionProperty.Changed.AddClassHandler<Control>(OnSelectionChanged);
-        SortRefreshProperty.Changed.AddClassHandler<DataGrid>(OnSortRefreshChanged);
+        SortRefreshProperty.Changed.AddClassHandler<Control>(OnSortRefreshChanged);
         ScrollProperty.Changed.AddClassHandler<Control>(OnScrollChanged);
         VisibleSinkProperty.Changed.AddClassHandler<Control>(OnVisibleSinkChanged);
         CopyCommandProperty.Changed.AddClassHandler<Control>(OnCopyCommandChanged);
@@ -64,9 +64,9 @@ public static class ListBehaviors
 
     public static void SetClearOnDismiss(Control control, bool value) => control.SetValue(ClearOnDismissProperty, value);
 
-    public static SortRefreshRequest? GetSortRefresh(DataGrid grid) => grid.GetValue(SortRefreshProperty);
+    public static SortRefreshRequest? GetSortRefresh(Control control) => control.GetValue(SortRefreshProperty);
 
-    public static void SetSortRefresh(DataGrid grid, SortRefreshRequest? value) => grid.SetValue(SortRefreshProperty, value);
+    public static void SetSortRefresh(Control control, SortRefreshRequest? value) => control.SetValue(SortRefreshProperty, value);
 
     public static ScrollRequest? GetScroll(Control control) => control.GetValue(ScrollProperty);
 
@@ -86,11 +86,15 @@ public static class ListBehaviors
         control.SetValue(SelectionLinkProperty, args.NewValue is ISelectionTarget target ? new SelectionLink(control, target) : null);
     }
 
-    static void OnSortRefreshChanged(DataGrid grid, AvaloniaPropertyChangedEventArgs args)
+    static void OnSortRefreshChanged(Control control, AvaloniaPropertyChangedEventArgs args)
     {
-        grid.GetValue(SortLinkProperty)?.Dispose();
-        grid.SetValue(SortLinkProperty, args.NewValue is SortRefreshRequest request ? new SortLink(grid, request) : null);
+        control.GetValue(SortLinkProperty)?.Dispose();
+        control.SetValue(SortLinkProperty, args.NewValue is SortRefreshRequest request ? CreateGridSortLink(control, request) : null);
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static IDisposable? CreateGridSortLink(Control control, SortRefreshRequest request) =>
+        DataGridBehaviors.TryCreateSortLink(control, request);
 
     static void OnScrollChanged(Control control, AvaloniaPropertyChangedEventArgs args)
     {
@@ -114,6 +118,7 @@ public static class ListBehaviors
     {
         readonly Control _control;
         readonly ISelectionTarget _target;
+        readonly bool _is_list_box;
         UserControl? _page;
         bool _applying;
 
@@ -121,14 +126,15 @@ public static class ListBehaviors
         {
             _control = control;
             _target = target;
+            _is_list_box = control is ListBox;
             _target.SelectRequested += Select;
             _control.AttachedToVisualTree += OnAttached;
             _control.DetachedFromVisualTree += OnDetached;
             AttachPage();
             if (_control is ListBox list)
                 list.SelectionChanged += OnViewSelectionChanged;
-            else if (_control is DataGrid grid)
-                grid.SelectionChanged += OnViewSelectionChanged;
+            else
+                HookGridSelection(_control, OnViewSelectionChanged);
         }
 
         public void Dispose()
@@ -139,9 +145,29 @@ public static class ListBehaviors
             DetachPage();
             if (_control is ListBox list)
                 list.SelectionChanged -= OnViewSelectionChanged;
-            else if (_control is DataGrid grid)
-                grid.SelectionChanged -= OnViewSelectionChanged;
+            else
+                UnhookGridSelection(_control, OnViewSelectionChanged);
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void HookGridSelection(Control control, EventHandler<SelectionChangedEventArgs> handler) =>
+            DataGridBehaviors.HookSelection(control, handler);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void UnhookGridSelection(Control control, EventHandler<SelectionChangedEventArgs> handler) =>
+            DataGridBehaviors.UnhookSelection(control, handler);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static bool IsGridInteractiveElement(Visual visual) =>
+            DataGridBehaviors.IsGridInteractiveElement(visual);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static IList GetGridSelected(Control control) =>
+            DataGridBehaviors.SelectedItems(control);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ScrollGridIntoView(Control control, object item) =>
+            DataGridBehaviors.ScrollIntoView(control, item);
 
         void OnAttached(object? sender, VisualTreeAttachmentEventArgs args) => AttachPage();
 
@@ -172,8 +198,9 @@ public static class ListBehaviors
                 return;
             for (Visual? current = source; current is not null && current != _page; current = current.GetVisualParent())
             {
-                if (current is DataGridRow or ListBoxItem or Button or TextBox or ScrollBar or
-                    DataGridColumnHeader or MenuItem)
+                if (current is ListBoxItem or Button or TextBox or ScrollBar or MenuItem)
+                    return;
+                if (!_is_list_box && IsGridInteractiveElement(current))
                     return;
             }
             Select([]);
@@ -185,12 +212,9 @@ public static class ListBehaviors
                 _target.Replace(Selected().Cast<object>());
         }
 
-        IList Selected() => _control switch
-        {
-            ListBox list => list.SelectedItems ?? Array.Empty<object>(),
-            DataGrid grid => grid.SelectedItems,
-            _ => Array.Empty<object>()
-        };
+        IList Selected() => _control is ListBox list
+            ? list.SelectedItems ?? Array.Empty<object>()
+            : GetGridSelected(_control);
 
         void Select(IReadOnlyList<object> items)
         {
@@ -211,43 +235,8 @@ public static class ListBehaviors
                 return;
             if (_control is ListBox list)
                 list.ScrollIntoView(items[0]);
-            else if (_control is DataGrid grid)
-                grid.ScrollIntoView(items[0], null);
-        }
-    }
-
-    sealed class SortLink : IDisposable
-    {
-        readonly DataGrid _grid;
-        readonly SortRefreshRequest _request;
-        readonly DispatcherTimer _timer;
-
-        public SortLink(DataGrid grid, SortRefreshRequest request)
-        {
-            _grid = grid;
-            _request = request;
-            _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, Refresh);
-            _timer.Stop();
-            _request.Requested += Schedule;
-        }
-
-        public void Dispose()
-        {
-            _request.Requested -= Schedule;
-            _timer.Stop();
-        }
-
-        void Schedule()
-        {
-            if (!_timer.IsEnabled)
-                _timer.Start();
-        }
-
-        void Refresh(object? sender, EventArgs args)
-        {
-            _timer.Stop();
-            if (_grid.CollectionView is DataGridCollectionView { SortDescriptions.Count: > 0 } view)
-                view.Refresh();
+            else
+                ScrollGridIntoView(_control, items[0]);
         }
     }
 
@@ -276,25 +265,34 @@ public static class ListBehaviors
         {
             if (_control is ListBox { Scroll: ScrollViewer viewer })
                 viewer.Offset = default;
-            else if (_control is DataGrid grid && grid.CollectionView?.Cast<object>().FirstOrDefault() is { } first)
-                grid.ScrollIntoView(first, null);
+            else if (_control is not ListBox)
+                ResetGrid(_control);
         }
 
         void IntoView(object item)
         {
             if (_control is ListBox list)
                 list.ScrollIntoView(item);
-            else if (_control is DataGrid grid)
-                grid.ScrollIntoView(item, null);
+            else
+                IntoViewGrid(_control, item);
         }
 
         void End()
         {
             if (_control is ListBox { Scroll: ScrollViewer viewer })
                 viewer.ScrollToEnd();
-            else if (_control is DataGrid grid && grid.CollectionView?.Cast<object>().LastOrDefault() is { } last)
-                grid.ScrollIntoView(last, null);
+            else if (_control is not ListBox)
+                EndGrid(_control);
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ResetGrid(Control control) => DataGridBehaviors.ScrollFirst(control);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void IntoViewGrid(Control control, object item) => DataGridBehaviors.ScrollIntoView(control, item);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void EndGrid(Control control) => DataGridBehaviors.ScrollLast(control);
     }
 
     sealed class VisibleLink : IDisposable
@@ -320,11 +318,20 @@ public static class ListBehaviors
             _timer.Stop();
             _control.LayoutUpdated -= OnLayoutUpdated;
             _control.DetachedFromVisualTree -= OnDetached;
+            _reported = [];
             Unhook();
         }
 
         void OnLayoutUpdated(object? sender, EventArgs args)
         {
+            if (!_control.IsEffectivelyVisible)
+            {
+                if (_timer.IsEnabled)
+                    _timer.Stop();
+                if (_reported.Length > 0)
+                    _reported = [];
+                return;
+            }
             if (_scroller is null)
                 Hook();
             Schedule();
@@ -333,6 +340,7 @@ public static class ListBehaviors
         void OnDetached(object? sender, VisualTreeAttachmentEventArgs args)
         {
             _timer.Stop();
+            _reported = [];
             Unhook();
         }
 
@@ -350,7 +358,11 @@ public static class ListBehaviors
             _scroller = null;
         }
 
-        void OnScrollChanged(object? sender, ScrollChangedEventArgs args) => Schedule();
+        void OnScrollChanged(object? sender, ScrollChangedEventArgs args)
+        {
+            if (_control.IsEffectivelyVisible)
+                Schedule();
+        }
 
         void Schedule()
         {
@@ -361,6 +373,11 @@ public static class ListBehaviors
         void Report(object? sender, EventArgs args)
         {
             _timer.Stop();
+            if (!_control.IsEffectivelyVisible)
+            {
+                _reported = [];
+                return;
+            }
             object[] visible = Visible();
             if (visible.SequenceEqual(_reported, ReferenceEqualityComparer.Instance))
                 return;
@@ -383,24 +400,22 @@ public static class ListBehaviors
 
         IEnumerable<(Control Container, object Item)> Pairs()
         {
-            switch (_control)
+            if (_control is ItemsControl items)
             {
-                case DataGrid grid:
-                    foreach (DataGridRow row in grid.GetVisualDescendants().OfType<DataGridRow>())
-                    {
-                        if (row.DataContext is { } item)
-                            yield return (row, item);
-                    }
-                    break;
-                case ItemsControl items:
-                    foreach (Control container in items.GetRealizedContainers())
-                    {
-                        if (items.ItemFromContainer(container) is { } item)
-                            yield return (container, item);
-                    }
-                    break;
+                foreach (Control container in items.GetRealizedContainers())
+                {
+                    if (items.ItemFromContainer(container) is { } item)
+                        yield return (container, item);
+                }
+                yield break;
             }
+            foreach ((Control container, object item) in GridPairs(_control))
+                yield return (container, item);
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static IEnumerable<(Control Container, object Item)> GridPairs(Control control) =>
+            DataGridBehaviors.VisibleRowPairs(control);
     }
 
     sealed class CopyLink : IDisposable

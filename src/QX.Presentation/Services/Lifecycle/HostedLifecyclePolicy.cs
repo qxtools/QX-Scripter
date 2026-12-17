@@ -15,6 +15,7 @@ public sealed class HostedLifecyclePolicy : IAlwaysOn, IDisposable
     readonly ShellCloseCoordinator _close;
     readonly IUiDispatcher _dispatcher;
     readonly TimeProvider _time;
+    readonly IDisposable _runtime_hook;
     ITimer? _watchdog;
     int _ready;
 
@@ -25,14 +26,26 @@ public sealed class HostedLifecyclePolicy : IAlwaysOn, IDisposable
         _close = close ?? throw new ArgumentNullException(nameof(close));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _time = time ?? throw new ArgumentNullException(nameof(time));
-        GEarthExtension extension = runtime.Extension;
-        extension.Activated += OnActivated;
-        extension.InterceptorDisconnected += OnInterceptorDisconnected;
+        _runtime_hook = runtime.WhenReady(
+            host =>
+            {
+                GEarthExtension extension = host.Extension;
+                extension.Activated += OnActivated;
+                extension.InterceptorDisconnected += OnInterceptorDisconnected;
+                if (Volatile.Read(ref _ready) != 0 && extension.Activations > 0)
+                    _dispatcher.Post(_shell.ShowAndActivate);
+            },
+            host =>
+            {
+                GEarthExtension extension = host.Extension;
+                extension.Activated -= OnActivated;
+                extension.InterceptorDisconnected -= OnInterceptorDisconnected;
+            });
     }
 
     public void MarkShellReady()
     {
-        if (Interlocked.Exchange(ref _ready, 1) == 0 && _runtime.Extension.Activations > 0)
+        if (Interlocked.Exchange(ref _ready, 1) == 0 && _runtime.TryGetHost()?.Extension.Activations > 0)
             _dispatcher.Post(_shell.ShowAndActivate);
     }
 
@@ -43,9 +56,7 @@ public sealed class HostedLifecyclePolicy : IAlwaysOn, IDisposable
 
     public void Dispose()
     {
-        GEarthExtension extension = _runtime.Extension;
-        extension.Activated -= OnActivated;
-        extension.InterceptorDisconnected -= OnInterceptorDisconnected;
+        _runtime_hook.Dispose();
         _watchdog?.Dispose();
     }
 
@@ -65,7 +76,7 @@ public sealed class HostedLifecyclePolicy : IAlwaysOn, IDisposable
 
     void CheckConnection()
     {
-        if (!_runtime.Extension.IsInterceptorConnected)
+        if (_runtime.TryGetHost()?.Extension.IsInterceptorConnected != true)
             _close.RequestCloseAsync(CloseReason.GEarthUnavailable).Observe("app");
     }
 }

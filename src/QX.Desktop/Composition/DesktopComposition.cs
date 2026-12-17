@@ -73,13 +73,16 @@ public sealed class DesktopComposition : IDisposable
         var runtime = new DesktopRuntime(launch, paths, options.Runtime, options.McpPort, editor);
         services.AddSingleton(runtime);
         diagnostics.AttachRuntime(runtime);
-        runtime.StartAsync(lifetime.Token).Observe("host");
+        runtime.BeginInitialize();
         services.AddQxPresentation();
         services.AddQxAreas();
+#if DEBUG || QX_DEBUG
         ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        _ = provider.GetRequiredService<ISettingsStore>();
+#else
+        ServiceProvider provider = services.BuildServiceProvider();
+#endif
         var views = new ViewRegistry();
-        DesktopViews.RegisterAll(views, provider.GetRequiredService<RoslynHostProvider>());
+        DesktopViews.RegisterAll(views, () => provider.GetRequiredService<RoslynHostProvider>());
         return new DesktopComposition(provider, diagnostics, launch, views);
     }
 
@@ -113,6 +116,7 @@ public sealed class DesktopComposition : IDisposable
             lifetime.ShutdownRequested += OnShutdownRequested;
         }
         IAlwaysOn[] subscribers = [.. _services.GetServices<IAlwaysOn>()];
+        _services.GetRequiredService<DesktopRuntime>().StartAsync(_services.GetRequiredService<AppLifetime>().Token).Observe("host");
         var shell = _services.GetRequiredService<ShellViewModel>();
         Diag.Info($"Shell created with {subscribers.Length} always-on services.", "app");
         ICommandRegistry registry = _services.GetRequiredService<ICommandRegistry>();

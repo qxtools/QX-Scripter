@@ -12,7 +12,8 @@ namespace Qx.Presentation.Services.Runs;
 public sealed class ScriptRunRegistry : IScriptRunRegistry, IDisposable
 {
     readonly IScriptWorkspace _workspace;
-    readonly ScriptExecutionService _scripts;
+    readonly DesktopRuntime _runtime;
+    readonly IDisposable _runtime_hook;
     readonly CoalescingSignal _refresh;
     readonly List<ScriptDocument> _watched = [];
     HashSet<string> _live = new(PathComparison.Comparer);
@@ -23,11 +24,16 @@ public sealed class ScriptRunRegistry : IScriptRunRegistry, IDisposable
     public ScriptRunRegistry(IScriptWorkspace workspace, DesktopRuntime runtime, IUiDispatcher dispatcher)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
-        ArgumentNullException.ThrowIfNull(runtime);
-        _scripts = runtime.Scripts;
+        _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _refresh = new CoalescingSignal(dispatcher, Refresh, UiPriority.Background);
         _workspace.DocumentsChanged += OnDocumentsChanged;
-        _scripts.ActiveRunsChanged += OnActiveRunsChanged;
+        _runtime_hook = runtime.WhenReady(
+            host =>
+            {
+                host.ScriptExecution.ActiveRunsChanged += OnActiveRunsChanged;
+                _refresh.Raise();
+            },
+            host => host.ScriptExecution.ActiveRunsChanged -= OnActiveRunsChanged);
         Rewatch();
     }
 
@@ -51,7 +57,7 @@ public sealed class ScriptRunRegistry : IScriptRunRegistry, IDisposable
             if (document.Stop())
                 stopped++;
         }
-        _scripts.RequestStopAll();
+        _runtime.TryGetHost()?.ScriptExecution.RequestStopAll();
         stopped += external;
         if (stopped > 0)
             Diag.Warn($"Stopped {stopped} running script(s).", "scripts");
@@ -63,14 +69,16 @@ public sealed class ScriptRunRegistry : IScriptRunRegistry, IDisposable
         var pending = new List<Task>();
         foreach (ScriptDocument document in _workspace.Documents)
             pending.Add(document.Run.Completion);
-        pending.Add(_scripts.WhenAllStoppedAsync(cancellationToken));
-        await Task.WhenAll(pending).WaitAsync(cancellationToken);
+        if (_runtime.TryGetHost() is { } host)
+            pending.Add(host.ScriptExecution.WhenAllStoppedAsync(cancellationToken));
+        if (pending.Count > 0)
+            await Task.WhenAll(pending).WaitAsync(cancellationToken);
     }
 
     public void Dispose()
     {
         _workspace.DocumentsChanged -= OnDocumentsChanged;
-        _scripts.ActiveRunsChanged -= OnActiveRunsChanged;
+        _runtime_hook.Dispose();
         Unwatch();
     }
 
@@ -125,15 +133,18 @@ public sealed class ScriptRunRegistry : IScriptRunRegistry, IDisposable
             }
         }
         int external = 0;
-        foreach (ActiveScriptRun run in _scripts.ActiveRuns)
+        if (_runtime.TryGetHost() is { } host)
         {
-            if (owned.Contains(run.SourceIdentity))
-                continue;
-            external++;
-            if (Path.IsPathRooted(run.SourceIdentity))
+            foreach (ActiveScriptRun run in host.ScriptExecution.ActiveRuns)
             {
-                live.Add(run.SourceIdentity);
-                working.Add(run.SourceIdentity);
+                if (owned.Contains(run.SourceIdentity))
+                    continue;
+                external++;
+                if (Path.IsPathRooted(run.SourceIdentity))
+                {
+                    live.Add(run.SourceIdentity);
+                    working.Add(run.SourceIdentity);
+                }
             }
         }
         bool changed = alive + external != _running || external != _external || !_live.SetEquals(live) || !_working.SetEquals(working);

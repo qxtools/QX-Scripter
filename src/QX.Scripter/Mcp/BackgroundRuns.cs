@@ -108,7 +108,10 @@ internal sealed class BackgroundRun(long id, string source)
     public void Report(ScriptExecutionError error)
     {
         lock (_gate)
-            _errors.Add(error);
+        {
+            if (_errors.Count < 1000)
+                _errors.Add(error);
+        }
     }
 
     public void Change(ScriptRunState state)
@@ -120,13 +123,22 @@ internal sealed class BackgroundRun(long id, string source)
         }
     }
 
-    /// <summary>Asks the run to stop, and says whether it was still going.</summary>
     public bool Stop()
     {
-        if (IsDone)
-            return false;
-        _stop.Cancel();
-        return true;
+        lock (_gate)
+        {
+            if (_runtime_ms is not null)
+                return false;
+            try
+            {
+                _stop.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+            return true;
+        }
     }
 
     public void Follow(Task<ScriptExecutionResult> run) => Completion = FinishAsync(run);
@@ -153,9 +165,11 @@ internal sealed class BackgroundRun(long id, string source)
         {
             lock (_gate)
             {
-                _errors.Add(ScriptExecutionError.FromException(error, "host", source));
+                if (_errors.Count < 1000)
+                    _errors.Add(ScriptExecutionError.FromException(error, "host", source));
                 _state = ScriptRunState.Faulted;
                 _runtime_ms = Stopwatch.GetElapsedTime(_started).TotalMilliseconds;
+                _stop.Dispose();
             }
             return;
         }
@@ -165,6 +179,7 @@ internal sealed class BackgroundRun(long id, string source)
             _errors.AddRange(result.Errors);
             _state = result.State;
             _runtime_ms = result.RuntimeMs;
+            _stop.Dispose();
         }
     }
 }

@@ -14,6 +14,7 @@ public sealed class MarketplacePriceService : IMarketplacePrices, IDisposable
     public static readonly TimeSpan Freshness = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
 
+    const int MaxCachedPrices = 2048;
     readonly HotelContext _hotel;
     readonly TimeProvider _time;
     readonly HttpClient _http;
@@ -95,6 +96,16 @@ public sealed class MarketplacePriceService : IMarketplacePrices, IDisposable
         Collect(response.RoomItemData, ItemType.Floor, found);
         Collect(response.WallItemData, ItemType.Wall, found);
         DateTimeOffset now = _time.GetUtcNow();
+        if (_cache.Count >= MaxCachedPrices)
+        {
+            foreach (KeyValuePair<CacheKey, Held> entry in _cache)
+            {
+                if (now - entry.Value.Read >= Freshness)
+                    _cache.TryRemove(entry.Key, out _);
+            }
+            if (_cache.Count >= MaxCachedPrices)
+                _cache.Clear();
+        }
         foreach (MarketplaceKind kind in batch)
             _cache[new CacheKey(host, kind.Type, kind.Identifier)] = new Held(found.GetValueOrDefault(kind), now);
         return found;

@@ -22,8 +22,9 @@ if ((Test-Path -LiteralPath $package) -or (Test-Path -LiteralPath $archive)) {
 $project = if ($edition -eq 'Desktop') { 'src/QX.Desktop/QX.Desktop.csproj' } else { 'src/QX.App/QX.App.csproj' }
 $binary_directory = if ($mac_bundle) { Join-Path $package 'QX Scripter.app/Contents/MacOS' } else { $package }
 $arguments = @('publish', (Join-Path $root $project), '-c', 'Release', '-r', $runtime,
-    '--self-contained', 'false', '-p:PublishSingleFile=false', '-p:PublishReadyToRun=true', '-p:UseAppHost=true',
-    '-p:DebugType=None', '-p:DebugSymbols=false', '-p:RestoreLockedMode=true',
+    '--self-contained', 'false', '-p:PublishSingleFile=true', '-p:EnableCompressionInSingleFile=false',
+    '-p:IncludeNativeLibrariesForSelfExtract=false', '-p:UseAppHost=true',
+    '-p:DebugType=None', '-p:DebugSymbols=false', '--no-restore',
     '--disable-build-servers', '-o', $binary_directory)
 if ($version) {
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must contain three numeric components.' }
@@ -33,15 +34,8 @@ if ($version) {
 if ($LASTEXITCODE -ne 0) { throw "Publishing $name failed." }
 
 $executable = if ($windows) { 'QX.exe' } else { 'QX' }
-foreach ($file in $executable, 'QX.dll', 'QX.deps.json', 'QX.runtimeconfig.json') {
-    if (!(Test-Path -LiteralPath (Join-Path $binary_directory $file) -PathType Leaf)) {
-        throw "Missing package file: $file"
-    }
-}
-$configuration = Get-Content -LiteralPath (Join-Path $binary_directory 'QX.runtimeconfig.json') -Raw | ConvertFrom-Json
-if ($configuration.runtimeOptions.includedFrameworks -or
-    !($configuration.runtimeOptions.framework -or $configuration.runtimeOptions.frameworks)) {
-    throw 'The package must use the installed .NET runtime.'
+if (!(Test-Path -LiteralPath (Join-Path $binary_directory $executable) -PathType Leaf)) {
+    throw "Missing package file: $executable"
 }
 if ($mac_bundle) {
     $contents = Split-Path $binary_directory
@@ -74,7 +68,8 @@ if ($mac_bundle) {
         $stream.Write($size)
         $stream.Write([byte[]]$png)
     } finally { $stream.Dispose() }
-    $build_version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $binary_directory 'QX.dll')).ProductVersion.Split('+')[0]
+    $managed_dll = Join-Path $root "src/QX.Desktop/bin/Release/net10.0/$runtime/QX.dll"
+    $build_version = if ($version) { $version } else { [Diagnostics.FileVersionInfo]::GetVersionInfo($managed_dll).ProductVersion.Split('+')[0] }
     if ($build_version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid bundle version: $build_version" }
     $plist = Get-Content -LiteralPath (Join-Path $root 'tools/macos/Info.plist') -Raw
     [IO.File]::WriteAllText((Join-Path $contents 'Info.plist'), $plist.Replace('@VERSION@', $build_version))

@@ -9,34 +9,38 @@ namespace Qx.Desktop.Editor;
 
 public sealed class RoslynHostProvider : IEditorWarmup
 {
-    readonly AsyncOnce<QxRoslynHost?> _host;
-    readonly IMessageResolver _messages;
+    readonly AsyncOnce<object?> _host;
+    readonly DesktopRuntime _runtime;
 
     public RoslynHostProvider(IAppPaths paths, DesktopRuntime runtime)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        ArgumentNullException.ThrowIfNull(runtime);
+        _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         WorkingDirectory = paths.ScriptsDirectory;
-        _messages = runtime.Messages;
-        _host = new AsyncOnce<QxRoslynHost?>(BuildAsync);
+        _host = new AsyncOnce<object?>(BuildAsync);
     }
 
     public string WorkingDirectory { get; }
 
-    public Task<QxRoslynHost?> GetAsync(CancellationToken cancellationToken) => _host.GetAsync(cancellationToken);
+    public async Task<QxRoslynHost?> GetAsync(CancellationToken cancellationToken) =>
+        (QxRoslynHost?)await _host.GetAsync(cancellationToken).ConfigureAwait(false);
 
     public void WarmUp() => _host.GetAsync().Observe("editor");
 
-    Task<QxRoslynHost?> BuildAsync()
+    async Task<object?> BuildAsync()
     {
         try
         {
-            return Task.FromResult<QxRoslynHost?>(new QxRoslynHost(_messages));
+            Qx.Scripter.ScripterRuntime ready = await _runtime.WaitReadyAsync().ConfigureAwait(false);
+            return CreateHost(ready.Messages);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             Diag.Warn($"Editor code-intelligence unavailable ({error.Message}); scripts still run.", "editor");
-            return Task.FromResult<QxRoslynHost?>(null);
+            return null;
         }
     }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static object CreateHost(IMessageResolver messages) => new QxRoslynHost(messages);
 }

@@ -130,6 +130,14 @@ public sealed class RemoteImage : TemplatedControl
         base.OnDetachedFromVisualTree(e);
         _in_view = false;
         CancelLoad();
+        _shown_for = null;
+        Source = null;
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Start();
     }
 
     void OnViewportChanged(object? sender, EffectiveViewportChangedEventArgs args)

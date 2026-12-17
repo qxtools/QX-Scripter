@@ -11,13 +11,13 @@ internal sealed class AvaloniaUiDispatcher : IUiDispatcher
     public void Post(Action work, UiPriority priority = UiPriority.Normal)
     {
         ArgumentNullException.ThrowIfNull(work);
-        Dispatcher.UIThread.Post(() => Run(work), Map(priority));
+        Dispatcher.UIThread.Post(static state => Run((Action)state!), work, Map(priority));
     }
 
     public void Post(Func<Task> work, UiPriority priority = UiPriority.Normal)
     {
         ArgumentNullException.ThrowIfNull(work);
-        Dispatcher.UIThread.Post(() => StartAsync(work).Observe("ui"), Map(priority));
+        Dispatcher.UIThread.Post(static state => StartAsync((Func<Task>)state!).Observe("ui"), work, Map(priority));
     }
 
     public Task InvokeAsync(Action work, CancellationToken cancellationToken = default)

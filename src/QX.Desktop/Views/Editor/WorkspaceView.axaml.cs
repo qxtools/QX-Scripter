@@ -52,6 +52,7 @@ public sealed partial class WorkspaceView : UserControl
         if (_console is { } console)
             console.PropertyChanged -= OnConsoleChanged;
         OutputConsole.Release();
+        Surface.ReleaseAll();
         _workspace = null;
         _console = null;
     }

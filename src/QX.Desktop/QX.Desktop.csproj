@@ -37,6 +37,8 @@
   <Target Name="ExcludeNativeSymbolsFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="$(RuntimeIdentifier.StartsWith('win-')) and ('%(Filename)' == 'Avalonia.X11' or '%(Filename)' == 'Avalonia.Native' or '%(Filename)' == 'Avalonia.FreeDesktop' or '%(Filename)' == 'Tmds.DBus.Protocol' or '%(Filename)' == 'libAvaloniaNative')" />
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.xml' and $([System.String]::Copy('%(Filename)').StartsWith('QX'))" ExcludeFromSingleFile="true" />
     </ItemGroup>
   </Target>
 

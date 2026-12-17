@@ -18,7 +18,7 @@ public sealed class DocumentRunHooks(ScriptDocument document, IScriptFileService
 
     public async Task SaveBeforeRunAsync(string code, CancellationToken cancellationToken)
     {
-        if (document.FilePath is not { } path)
+        if (document.FilePath is not { } path || !document.IsModified)
             return;
         FileOperationResult result = await files.WriteAsync(path, code, cancellationToken);
         if (!result.Succeeded)

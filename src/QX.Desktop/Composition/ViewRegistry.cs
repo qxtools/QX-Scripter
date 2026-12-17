@@ -23,6 +23,7 @@ public sealed class ViewRegistry : IDataTemplate
             return null;
         Func<Control> factory = Find(param.GetType())
             ?? throw new InvalidOperationException($"No view is registered for {param.GetType().Name}.");
+        ThemeLoader.PrepareFor(param.GetType());
         Control view = factory();
         view.DataContext = param;
         return view;

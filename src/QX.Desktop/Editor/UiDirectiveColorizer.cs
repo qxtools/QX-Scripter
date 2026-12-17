@@ -27,11 +27,28 @@ public sealed partial class UiDirectiveColorizer : DocumentColorizingTransformer
     protected override void ColorizeLine(DocumentLine line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        string text = CurrentContext.Document.GetText(line);
+        TextDocument doc = CurrentContext.Document;
+        int start = line.Offset;
+        int end = start + line.Length;
+        int p = start;
+        while (p < end && char.IsWhiteSpace(doc.GetCharAt(p)))
+            p++;
+        if (end - p < 7 || doc.GetCharAt(p) != '/' || doc.GetCharAt(p + 1) != '/')
+            return;
+        p += 2;
+        while (p < end && char.IsWhiteSpace(doc.GetCharAt(p)))
+            p++;
+        if (end - p < 5 || doc.GetCharAt(p) != '@' ||
+            (doc.GetCharAt(p + 1) | 32) != 'u' ||
+            (doc.GetCharAt(p + 2) | 32) != 'i' ||
+            doc.GetCharAt(p + 3) != ':')
+        {
+            return;
+        }
+        string text = doc.GetText(line);
         Match head = Directive().Match(text);
         if (!head.Success)
             return;
-        int start = line.Offset;
         Paint(start + head.Groups["prefix"].Index, head.Groups["prefix"].Length, DirectiveRole.Comment);
         Paint(start + head.Groups["kind"].Index, head.Groups["kind"].Length, DirectiveRole.Keyword);
         int rest = head.Index + head.Length;

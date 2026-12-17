@@ -276,7 +276,8 @@ public sealed partial class LogViewModel : PageViewModel
 
     void Refresh(int appended)
     {
-        Selection.Prune(Visible.Cast<LogEntry>().ToArray());
+        if (Selection.Count > 0)
+            Selection.Prune(Visible.Cast<LogEntry>().ToArray());
         int total = _log.Entries.Count;
         int shown = IsFiltering ? _rows.Visible.Count : total;
         CountText = shown == total

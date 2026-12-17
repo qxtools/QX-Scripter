@@ -27,7 +27,11 @@ public sealed partial class StatusBarViewModel : ViewModelBase
         Current = status.Current;
         CopyRoomId = Own(new CopyAction(clipboard, dispatcher, time, RoomIdText, ReportCopyFailure));
         CopyRoomId.PropertyChanged += OnCopyChanged;
-        Own(time.CreateTimer(_ => dispatcher.Post(RefreshActivity), null, SessionStatusService.ActivityInterval, SessionStatusService.ActivityInterval));
+        Own(time.CreateTimer(_ =>
+        {
+            if (Current.IsMcpRunning && Current.McpLastRequestUtc is not null)
+                dispatcher.Post(RefreshActivity);
+        }, null, SessionStatusService.ActivityInterval, SessionStatusService.ActivityInterval));
         status.Changed += OnStatusChanged;
         Own(() =>
         {

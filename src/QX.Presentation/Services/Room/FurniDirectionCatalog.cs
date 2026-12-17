@@ -16,6 +16,7 @@ public sealed class FurniDirectionCatalog : IFurniDirections, IDisposable
 {
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
 
+    const int MaxEntries = 2048;
     readonly HttpClient _http;
     readonly ConcurrentDictionary<string, Task<IReadOnlyList<int>>> _cache =
         new(StringComparer.OrdinalIgnoreCase);
@@ -38,6 +39,8 @@ public sealed class FurniDirectionCatalog : IFurniDirections, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (!_cache.TryGetValue(key, out Task<IReadOnlyList<int>>? pending))
         {
+            if (_cache.Count >= MaxEntries)
+                _cache.Clear();
             var created = new TaskCompletionSource<IReadOnlyList<int>>(TaskCreationOptions.RunContinuationsAsynchronously);
             pending = _cache.GetOrAdd(key, created.Task);
             if (ReferenceEquals(pending, created.Task))

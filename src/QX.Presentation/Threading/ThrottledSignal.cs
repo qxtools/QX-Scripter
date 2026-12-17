@@ -6,6 +6,7 @@ public sealed class ThrottledSignal : IDisposable
     readonly TimeProvider _time;
     readonly TimeSpan _interval;
     readonly Action _apply;
+    readonly Action _apply_callback;
     readonly Lock _gate = new();
     ITimer? _timer;
     long _last_applied;
@@ -19,6 +20,7 @@ public sealed class ThrottledSignal : IDisposable
         _apply = apply ?? throw new ArgumentNullException(nameof(apply));
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(interval, TimeSpan.Zero);
         _interval = interval;
+        _apply_callback = Apply;
     }
 
     public void Raise()
@@ -31,7 +33,7 @@ public sealed class ThrottledSignal : IDisposable
             TimeSpan since = _last_applied == 0 ? _interval : _time.GetElapsedTime(_last_applied);
             if (since >= _interval)
             {
-                _dispatcher.Post(Apply, UiPriority.Background);
+                _dispatcher.Post(_apply_callback, UiPriority.Background);
                 return;
             }
             _timer ??= _time.CreateTimer(static state => ((ThrottledSignal)state!).Elapse(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -49,7 +51,7 @@ public sealed class ThrottledSignal : IDisposable
         }
     }
 
-    void Elapse() => _dispatcher.Post(Apply, UiPriority.Background);
+    void Elapse() => _dispatcher.Post(_apply_callback, UiPriority.Background);
 
     void Apply()
     {

@@ -41,6 +41,10 @@ public sealed partial class MainWindow : Window
         ArgumentNullException.ThrowIfNull(pages);
         _close = close;
         _palette = shell.Palette;
+        if (_palette is System.ComponentModel.INotifyPropertyChanged palette_npc)
+            palette_npc.PropertyChanged += OnPalettePropertyChanged;
+        if (_palette.IsOpen)
+            Palette.Content = _palette;
         _host = host;
         _pages = pages;
         _navigation = shell.Navigation;
@@ -75,6 +79,8 @@ public sealed partial class MainWindow : Window
 
     void OnClosed(object? sender, EventArgs args)
     {
+        if (_palette is System.ComponentModel.INotifyPropertyChanged palette_npc)
+            palette_npc.PropertyChanged -= OnPalettePropertyChanged;
         if (_navigation is { } navigation)
             navigation.Navigated -= OnNavigated;
         Strip.Release();
@@ -91,10 +97,22 @@ public sealed partial class MainWindow : Window
 
     void OnDeactivated(object? sender, EventArgs args) => _palette?.Dismiss();
 
+    void OnPalettePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(ICommandPalette.IsOpen) &&
+            _palette is { IsOpen: true } palette &&
+            Palette.Content is null)
+        {
+            Palette.Content = palette;
+        }
+    }
+
     void OnNavigated(PageKey page)
     {
-        Strip.IsVisible = page is PageKey.Library or PageKey.Editor;
-        if (Strip.IsVisible && Strip.DataContext is not WorkspaceViewModel && _pages is { } pages)
+        bool show = page == PageKey.Editor ||
+            (page == PageKey.Library && _pages is { } p && p.IsCreated(PageKey.Editor) && p.Get(PageKey.Editor) is WorkspaceViewModel { HasDocuments: true });
+        Strip.IsVisible = show;
+        if (show && Strip.DataContext is not WorkspaceViewModel && _pages is { } pages)
             Strip.DataContext = pages.Get(PageKey.Editor);
     }
 

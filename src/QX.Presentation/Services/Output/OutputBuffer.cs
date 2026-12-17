@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Qx.Presentation.Collections;
 using Qx.Presentation.Threading;
 
 namespace Qx.Presentation.Services.Output;
@@ -12,7 +13,7 @@ public sealed class OutputBuffer
 
     readonly Queue<OutputLine> _incoming = new();
     readonly Lock _gate = new();
-    readonly ObservableCollection<OutputLine> _lines = [];
+    readonly ResettableCollection<OutputLine> _lines = [];
     readonly CoalescingSignal _drain;
     readonly TimeProvider _time;
     long _sequence;
@@ -68,15 +69,21 @@ public sealed class OutputBuffer
         }
         if (batch.Count == 0)
             return;
-        foreach (OutputLine line in batch)
-            _lines.Add(line);
         int removed = 0;
-        while (_lines.Count > Capacity)
+        if (_lines.Count + batch.Count > Capacity)
         {
-            int block = Math.Min(TrimBlock, _lines.Count);
-            for (int index = 0; index < block; index++)
-                _lines.RemoveAt(0);
-            removed += block;
+            int overflow = _lines.Count + batch.Count - Capacity;
+            removed = Math.Min(_lines.Count, ((overflow + TrimBlock - 1) / TrimBlock) * TrimBlock);
+            var kept = new List<OutputLine>(_lines.Count - removed + batch.Count);
+            for (int index = removed; index < _lines.Count; index++)
+                kept.Add(_lines[index]);
+            kept.AddRange(batch);
+            _lines.ReplaceAll(kept);
+        }
+        else
+        {
+            foreach (OutputLine line in batch)
+                _lines.Add(line);
         }
         Appended?.Invoke(batch);
         if (removed > 0)

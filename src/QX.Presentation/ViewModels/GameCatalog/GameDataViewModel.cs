@@ -21,6 +21,11 @@ public sealed partial class GameDataViewModel : PageViewModel
     readonly CoalescingSignal _data_changed;
     readonly SerialOperation _refreshing = new();
     string _status = "";
+    FurniData? _loaded_furni;
+    bool _furni_loaded;
+    bool _texts_loaded;
+    bool _variables_loaded;
+    bool _products_loaded;
 
     public GameDataViewModel(
         IGameGateway gateway,
@@ -76,6 +81,12 @@ public sealed partial class GameDataViewModel : PageViewModel
     [NotifyPropertyChangedFor(nameof(CountText), nameof(SelectedTabIndex))]
     public partial GameDataTab SelectedTab { get; set; }
 
+    partial void OnSelectedTabChanged(GameDataTab value)
+    {
+        if (IsActive)
+            RefreshAsync(ActivationToken).Observe("ui");
+    }
+
     public int SelectedTabIndex
     {
         get => (int)SelectedTab;
@@ -105,6 +116,19 @@ public sealed partial class GameDataViewModel : PageViewModel
     {
         Furni.RefreshGates();
         await RefreshAsync(cancellationToken);
+    }
+
+    protected override void OnDeactivated()
+    {
+        _loaded_furni = null;
+        _furni_loaded = false;
+        _texts_loaded = false;
+        _variables_loaded = false;
+        _products_loaded = false;
+        Furni.Load([]);
+        Texts.Load([]);
+        Variables.Load([]);
+        Products.Load([]);
     }
 
     KeyValueTabViewModel Entries(KeyValueLabels labels, IClipboardService clipboard, IUiDispatcher dispatcher, TimeProvider time, CancellationToken lifetime) =>
@@ -160,26 +184,70 @@ public sealed partial class GameDataViewModel : PageViewModel
                 Variables.ShowMissing(reason);
                 Products.ShowMissing(reason);
                 Subtitle = "";
+                _loaded_furni = null;
+                _furni_loaded = _texts_loaded = _variables_loaded = _products_loaded = false;
                 return;
             }
             FurniData? furni = data.Furni;
             ExternalTexts? texts = data.Texts;
             ExternalVariables? variables = data.Variables;
             ProductData? products = data.Products;
-            IReadOnlyList<FurniSnapshot> furni_rows = await Task.Run(
-                () => GameDataProjection.Furni(furni, texts),
-                lease.Token);
-            IReadOnlyList<KeyValueEntry> text_rows = await Task.Run(() => GameDataProjection.Texts(texts), lease.Token);
-            IReadOnlyList<KeyValueEntry> variable_rows = await Task.Run(() => GameDataProjection.Variables(variables), lease.Token);
-            IReadOnlyList<KeyValueEntry> product_rows = await Task.Run(() => GameDataProjection.Products(products), lease.Token);
-            if (!_refreshing.IsCurrent(lease))
-                return;
-            Furni.Load(furni_rows);
-            Texts.Load(text_rows);
-            Variables.Load(variable_rows);
-            Products.Load(product_rows);
-            Subtitle = $"{furni_rows.Count:N0} furni · {text_rows.Count:N0} texts · {variable_rows.Count:N0} variables · {product_rows.Count:N0} products";
-            await MergeShopAsync(lease.Token);
+            if (!ReferenceEquals(_loaded_furni, furni))
+            {
+                _loaded_furni = furni;
+                _furni_loaded = _texts_loaded = _variables_loaded = _products_loaded = false;
+            }
+
+            int furni_count = (furni?.FloorItems.Count ?? 0) + (furni?.WallItems.Count ?? 0);
+            int text_count = texts?.Count ?? 0;
+            int variable_count = variables?.Count ?? 0;
+            int product_count = products?.Count ?? 0;
+            Subtitle = $"{furni_count:N0} furni · {text_count:N0} texts · {variable_count:N0} variables · {product_count:N0} products";
+
+            switch (SelectedTab)
+            {
+                case GameDataTab.Texts:
+                    if (!_texts_loaded)
+                    {
+                        IReadOnlyList<KeyValueEntry> text_rows = await Task.Run(() => GameDataProjection.Texts(texts), lease.Token);
+                        if (!_refreshing.IsCurrent(lease))
+                            return;
+                        Texts.Load(text_rows);
+                        _texts_loaded = true;
+                    }
+                    break;
+                case GameDataTab.Variables:
+                    if (!_variables_loaded)
+                    {
+                        IReadOnlyList<KeyValueEntry> variable_rows = await Task.Run(() => GameDataProjection.Variables(variables), lease.Token);
+                        if (!_refreshing.IsCurrent(lease))
+                            return;
+                        Variables.Load(variable_rows);
+                        _variables_loaded = true;
+                    }
+                    break;
+                case GameDataTab.Products:
+                    if (!_products_loaded)
+                    {
+                        IReadOnlyList<KeyValueEntry> product_rows = await Task.Run(() => GameDataProjection.Products(products), lease.Token);
+                        if (!_refreshing.IsCurrent(lease))
+                            return;
+                        Products.Load(product_rows);
+                        _products_loaded = true;
+                    }
+                    break;
+                default:
+                    if (!_furni_loaded)
+                    {
+                        IReadOnlyList<FurniSnapshot> furni_rows = await Task.Run(() => GameDataProjection.Furni(furni, texts), lease.Token);
+                        if (!_refreshing.IsCurrent(lease))
+                            return;
+                        Furni.Load(furni_rows);
+                        _furni_loaded = true;
+                    }
+                    await MergeShopAsync(lease.Token);
+                    break;
+            }
         }
         catch (OperationCanceledException) when (lease.Token.IsCancellationRequested)
         {

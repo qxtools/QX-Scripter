@@ -13,17 +13,21 @@ $project = Join-Path $root 'src/QX.Desktop/QX.Desktop.csproj'
 $stage = Join-Path $output 'extension'
 $hosts = Join-Path $output 'hosts'
 $archive = Join-Path $output 'extension.zip'
-$runtimes = 'win-x64', 'win', 'linux-x64', 'osx'
-$starters = [ordered]@{ 'win-x64' = 'QX.exe'; 'linux-x64' = 'QX-linux-x64'; 'osx-x64' = 'QX-osx-x64'; 'osx-arm64' = 'QX-osx-arm64' }
+$runtimes = 'linux-x64', 'osx'
+$starters = [ordered]@{ 'linux-x64' = 'QX-linux-x64'; 'osx-x64' = 'QX-osx-x64'; 'osx-arm64' = 'QX-osx-arm64' }
 if (Test-Path -LiteralPath $output) {
     throw "An output already exists at $output. Choose a fresh output directory."
 }
 if ($version -and $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must contain three numeric components.' }
 
-function Publish-Desktop([string]$directory, [string]$runtime) {
+function Publish-Desktop([string]$directory, [string]$runtime, [bool]$singleFileR2R = $false) {
     $arguments = @('publish', $project, '-c', 'Release', '--self-contained', 'false',
-        '-p:PublishSingleFile=false', '-p:UseAppHost=true', '-p:DebugType=None', '-p:DebugSymbols=false',
-        '-p:RestoreLockedMode=true', '--disable-build-servers', '-o', $directory)
+        "-p:PublishSingleFile=$($singleFileR2R.ToString().ToLowerInvariant())", '-p:UseAppHost=true',
+        '-p:DebugType=None', '-p:DebugSymbols=false',
+        '--no-restore', '--disable-build-servers', '-o', $directory)
+    if ($singleFileR2R) {
+        $arguments += '-p:EnableCompressionInSingleFile=false', '-p:IncludeNativeLibrariesForSelfExtract=false'
+    }
     if ($runtime) { $arguments += '-r', $runtime }
     if ($version) { $arguments += "-p:QxBuildVersion=$version" }
     & dotnet @arguments
@@ -31,6 +35,7 @@ function Publish-Desktop([string]$directory, [string]$runtime) {
 }
 
 Publish-Desktop $stage $null
+Publish-Desktop (Join-Path $stage 'win-x64') 'win-x64' $true
 foreach ($runtime in $starters.Keys) {
     Publish-Desktop (Join-Path $hosts $runtime) $runtime
 }
@@ -52,7 +57,7 @@ foreach ($runtime in $starters.Keys) {
 }
 Remove-Item -LiteralPath $hosts -Recurse -Force
 
-foreach ($file in @('QX.dll', 'QX.deps.json', 'QX.runtimeconfig.json') + @($starters.Values)) {
+foreach ($file in @('QX.dll', 'QX.deps.json', 'QX.runtimeconfig.json', 'win-x64/QX.exe') + @($starters.Values)) {
     if (!(Test-Path -LiteralPath (Join-Path $stage $file) -PathType Leaf)) {
         throw "Missing package file: $file"
     }

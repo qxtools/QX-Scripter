@@ -62,23 +62,23 @@
       },
       "QX": {
         "type": "Direct",
-        "requested": "[0.1.7, )",
-        "resolved": "0.1.7",
-        "contentHash": "uwmxrG4QzRBXTVh9OpktD7MQgis2v68uuHBscbB/uUjj0C15Gf+MdmjA5f/k+MWnuqyl1lAEn1LEORBzertnOA==",
+        "requested": "[0.1.8, )",
+        "resolved": "0.1.8",
+        "contentHash": "zZxHo8Hsf7zW8I0j5RLhtky50YOTobjJj8Alkf7/sdcEwBaSDgwVbgqs2TtEq4UiMGO0Qh9ibJOX7s65ygcTMQ==",
         "dependencies": {
           "NodaTime": "3.3.5",
-          "QX.Core": "0.1.7",
+          "QX.Core": "0.1.8",
           "SharpCompress": "0.50.0"
         }
       },
       "QX.Scripting": {
         "type": "Direct",
-        "requested": "[0.1.7, )",
-        "resolved": "0.1.7",
-        "contentHash": "ttVf427jikYsQ34zST/niwOvFc+hyZzKElsLXGNSLchyaXIkKH4QcS1DChy3nNj6BXadhzlm75fux6dS5wNybg==",
+        "requested": "[0.1.8, )",
+        "resolved": "0.1.8",
+        "contentHash": "TNb1uHKk50jYV70x8fnSiqJBjcR4FDGnIuKyQxtv1LM/NNvqjlXrTkSWnJCvZOuE/cAOvq3X4Gjh368a9XcDHg==",
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp.Scripting": "5.3.0",
-          "QX": "0.1.7"
+          "QX": "0.1.8"
         }
       },
       "Avalonia.Angle.Windows.Natives": {
@@ -371,15 +371,15 @@
       },
       "QX.Core": {
         "type": "Transitive",
-        "resolved": "0.1.7",
-        "contentHash": "W/ZJbktnjXA2yP5H591vCd4+IoeZFI1Y0dW52dmaufmwGO+GRrybDzoa+w6ynRn4Pyid5L0s+eu6Bgg2bMYs4A=="
+        "resolved": "0.1.8",
+        "contentHash": "m8WkMf5G+vRHjeFSs676UEyFWgIjgipQCJ77QoSEiOGzGEuqVT/E2SL7jupWz5rG9H2DolW4NO8tjDJoxQpyww=="
       },
       "QX.Mcp": {
         "type": "Transitive",
-        "resolved": "0.1.7",
-        "contentHash": "0lApR70Axmi95L0v9v0lwwsPVWp7LiqGIjyoebARt30Qy1pRIJLD1x/IjVBg9BLDBTnwrhAs+NMwmN7JxsKafg==",
+        "resolved": "0.1.8",
+        "contentHash": "9ULjVlzJu5mvlPlRLrm+IDGXPCa3AnBiag7Yl9d7iGYO+ZbO6dyHUMXOZzYsSzuFjzFWxMrQ9U0NZaml2oux0Q==",
         "dependencies": {
-          "QX": "0.1.7"
+          "QX": "0.1.8"
         }
       },
       "RoslynPad.Roslyn": {
@@ -553,18 +553,18 @@
         "dependencies": {
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.12, )",
-          "QX": "[0.1.7, )",
-          "QX.Mcp": "[0.1.7, )",
+          "QX": "[0.1.8, )",
+          "QX.Mcp": "[0.1.8, )",
           "QX.Scripter": "[0.1.1, )",
-          "QX.Scripting": "[0.1.7, )"
+          "QX.Scripting": "[0.1.8, )"
         }
       },
       "qx.scripter": {
         "type": "Project",
         "dependencies": {
-          "QX": "[0.1.7, )",
-          "QX.Mcp": "[0.1.7, )",
-          "QX.Scripting": "[0.1.7, )"
+          "QX": "[0.1.8, )",
+          "QX.Mcp": "[0.1.8, )",
+          "QX.Scripting": "[0.1.8, )"
         }
       },
       "roslynpad.editor.avalonia": {

@@ -199,19 +199,46 @@ public sealed partial class RoomViewModel : PageViewModel
             IdentifyAsync(_context.Lifetime).Observe("ui");
     }
 
+    RoomSnapshot? _latest_snapshot;
+    int _dirty_sections;
+
     void OnSnapshot(RoomSnapshot snapshot)
     {
         if (_presence is RoomPresence.Inside && snapshot.Presence is not RoomPresence.Inside)
             Furni.Release();
         _presence = snapshot.Presence;
+        _latest_snapshot = snapshot;
+        _dirty_sections = 0x1F;
         OnPropertyChanged(nameof(IsInRoom));
         Describe(snapshot);
-        Info.Show(snapshot);
-        Users.Show(snapshot);
-        Visitors.Show(snapshot);
-        Bans.Show(snapshot);
-        Furni.Show(snapshot);
+        ShowSection(Section, snapshot);
         Recount();
+    }
+
+    void ShowSection(RoomSection section, RoomSnapshot snapshot)
+    {
+        int bit = 1 << (int)section;
+        if ((_dirty_sections & bit) == 0)
+            return;
+        _dirty_sections &= ~bit;
+        switch (section)
+        {
+            case RoomSection.Info:
+                Info.Show(snapshot);
+                break;
+            case RoomSection.Users:
+                Users.Show(snapshot);
+                break;
+            case RoomSection.Visitors:
+                Visitors.Show(snapshot);
+                break;
+            case RoomSection.Bans:
+                Bans.Show(snapshot);
+                break;
+            case RoomSection.Furni:
+                Furni.Show(snapshot);
+                break;
+        }
     }
 
     void Describe(RoomSnapshot snapshot)
@@ -254,10 +281,20 @@ public sealed partial class RoomViewModel : PageViewModel
 
     void Recount()
     {
-        Tabs[1].Count(Users.Rows.SourceCount);
-        Tabs[2].Count(Visitors.Rows.SourceCount);
-        Tabs[3].Count(Bans.Rows.SourceCount);
-        Tabs[4].Count(Furni.Rows.SourceCount);
+        if (_latest_snapshot is { } snapshot)
+        {
+            Tabs[1].Count(snapshot.People.Count);
+            Tabs[2].Count(snapshot.Visits.Count);
+            Tabs[3].Count(Bans.Rows.SourceCount);
+            Tabs[4].Count(snapshot.Furni.Count);
+        }
+        else
+        {
+            Tabs[1].Count(Users.Rows.SourceCount);
+            Tabs[2].Count(Visitors.Rows.SourceCount);
+            Tabs[3].Count(Bans.Rows.SourceCount);
+            Tabs[4].Count(Furni.Rows.SourceCount);
+        }
         CountText = Section switch
         {
             RoomSection.Users => Users.CountText,
@@ -281,6 +318,8 @@ public sealed partial class RoomViewModel : PageViewModel
         Visitors.Selection.Select([]);
         if (SelectedTab?.Section != value)
             SelectedTab = Tabs.FirstOrDefault(tab => tab.Section == value);
+        if (_latest_snapshot is { } snapshot)
+            ShowSection(value, snapshot);
         if (value is RoomSection.Bans)
             Bans.Visit();
         Recount();

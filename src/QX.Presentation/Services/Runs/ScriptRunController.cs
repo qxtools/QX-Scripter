@@ -334,10 +334,15 @@ public sealed partial class ScriptRunController : ObservableObject
         State = state;
     }
 
+    const int MaxCapturedErrors = 1000;
+
     void AddError(RunFrame frame, ScriptExecutionError error)
     {
-        if (ReferenceEquals(_frame, frame))
-            _errors.Add(error);
+        if (!ReferenceEquals(_frame, frame))
+            return;
+        while (_errors.Count >= MaxCapturedErrors)
+            _errors.RemoveAt(0);
+        _errors.Add(error);
     }
 
     async Task ParkAsync(RunFrame frame, ScriptGlobals globals, string? pressed_button, CancellationToken cancellation_token)

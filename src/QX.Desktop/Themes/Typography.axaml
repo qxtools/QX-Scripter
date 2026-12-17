@@ -142,6 +142,8 @@
     <Setter Property="RenderTransform">
       <RotateTransform />
     </Setter>
+  </Style>
+  <Style Selector="c|Spinner:spinning">
     <Style.Animations>
       <Animation Duration="0:0:0.8" IterationCount="Infinite">
         <KeyFrame Cue="0%">

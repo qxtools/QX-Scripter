@@ -16,18 +16,38 @@ public sealed class GameGateway : IGameGateway, IAlwaysOn, IDisposable
     readonly DesktopRuntime _runtime;
     readonly HotelContext _hotel;
     readonly CoalescingSignal _session;
+    readonly IDisposable _runtime_hook;
+    readonly Lock _sub_gate = new();
+    readonly List<DeferredSubscription> _pending_subs = [];
 
     public GameGateway(DesktopRuntime runtime, HotelContext hotel, IUiDispatcher dispatcher)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _hotel = hotel ?? throw new ArgumentNullException(nameof(hotel));
         _session = new CoalescingSignal(dispatcher, () => SessionChanged?.Invoke());
-        _runtime.Extension.Connected += OnConnected;
-        _runtime.Extension.Disconnected += OnDisconnected;
-        _runtime.Extension.InterceptorConnected += OnInterceptorChanged;
-        _runtime.Extension.InterceptorDisconnected += OnInterceptorChanged;
+        _runtime_hook = _runtime.WhenReady(
+            host =>
+            {
+                host.Extension.Connected += OnConnected;
+                host.Extension.Disconnected += OnDisconnected;
+                host.Extension.InterceptorConnected += OnInterceptorChanged;
+                host.Extension.InterceptorDisconnected += OnInterceptorChanged;
+                FlushDeferredSubscriptions(host);
+            },
+            host =>
+            {
+                host.Extension.Connected -= OnConnected;
+                host.Extension.Disconnected -= OnDisconnected;
+                host.Extension.InterceptorConnected -= OnInterceptorChanged;
+                host.Extension.InterceptorDisconnected -= OnInterceptorChanged;
+            });
         _session.Raise();
     }
+
+    internal IDisposable WhenReady(Action<GameState> attach, Action<GameState>? detach = null) =>
+        _runtime.WhenReady(
+            host => attach(host.Game),
+            detach is null ? null : host => detach(host.Game));
 
     public GameState Game => _runtime.Game;
 
@@ -35,7 +55,7 @@ public sealed class GameGateway : IGameGateway, IAlwaysOn, IDisposable
 
     public GEarthExtension Extension => _runtime.Extension;
 
-    public bool IsHotelConnected => _runtime.Extension.IsConnected;
+    public bool IsHotelConnected => _runtime.TryGetHost()?.Extension.IsConnected == true;
 
     public event Action? SessionChanged;
 
@@ -85,21 +105,102 @@ public sealed class GameGateway : IGameGateway, IAlwaysOn, IDisposable
         }
     }
 
-    public IDisposable Subscribe<TEvent>(string memberId, Action<TEvent> receiver) =>
-        _runtime.Api.Subscribe(memberId, receiver);
+    public IDisposable Subscribe<TEvent>(string memberId, Action<TEvent> receiver)
+    {
+        if (_runtime.TryGetHost() is { } host)
+            return host.Api.Subscribe(memberId, receiver);
+        return DeferSubscription(host => host.Api.Subscribe(memberId, receiver));
+    }
 
     public IDisposable SubscribeSignal(string memberId, CoalescingSignal signal)
     {
         ArgumentNullException.ThrowIfNull(signal);
-        return _runtime.Api.Subscribe(memberId, (object? _) => signal.Raise());
+        if (_runtime.TryGetHost() is { } host)
+            return host.Api.Subscribe(memberId, (object? _) => signal.Raise());
+        return DeferSubscription(host => host.Api.Subscribe(memberId, (object? _) => signal.Raise()));
     }
 
     public void Dispose()
     {
-        _runtime.Extension.Connected -= OnConnected;
-        _runtime.Extension.Disconnected -= OnDisconnected;
-        _runtime.Extension.InterceptorConnected -= OnInterceptorChanged;
-        _runtime.Extension.InterceptorDisconnected -= OnInterceptorChanged;
+        _runtime_hook.Dispose();
+        lock (_sub_gate)
+            _pending_subs.Clear();
+    }
+
+    IDisposable DeferSubscription(Func<Qx.Scripter.ScripterRuntime, IDisposable> create)
+    {
+        var sub = new DeferredSubscription(this, create);
+        Qx.Scripter.ScripterRuntime? ready = null;
+        lock (_sub_gate)
+        {
+            if (_runtime.TryGetHost() is { } host)
+                ready = host;
+            else
+                _pending_subs.Add(sub);
+        }
+        if (ready is not null)
+            sub.Activate(ready);
+        return sub;
+    }
+
+    void FlushDeferredSubscriptions(Qx.Scripter.ScripterRuntime host)
+    {
+        DeferredSubscription[] pending;
+        lock (_sub_gate)
+        {
+            pending = [.. _pending_subs];
+            _pending_subs.Clear();
+        }
+        foreach (DeferredSubscription sub in pending)
+            sub.Activate(host);
+    }
+
+    void RemovePending(DeferredSubscription sub)
+    {
+        lock (_sub_gate)
+            _pending_subs.Remove(sub);
+    }
+
+    sealed class DeferredSubscription(GameGateway owner, Func<Qx.Scripter.ScripterRuntime, IDisposable> create) : IDisposable
+    {
+        readonly Lock _gate = new();
+        IDisposable? _inner;
+        bool _disposed;
+
+        public void Activate(Qx.Scripter.ScripterRuntime host)
+        {
+            lock (_gate)
+            {
+                if (_disposed || _inner is not null)
+                    return;
+            }
+            IDisposable inner = create(host);
+            bool dispose_now = false;
+            lock (_gate)
+            {
+                if (_disposed)
+                    dispose_now = true;
+                else
+                    _inner = inner;
+            }
+            if (dispose_now)
+                inner.Dispose();
+        }
+
+        public void Dispose()
+        {
+            IDisposable? inner;
+            lock (_gate)
+            {
+                if (_disposed)
+                    return;
+                _disposed = true;
+                inner = _inner;
+                _inner = null;
+            }
+            owner.RemovePending(this);
+            inner?.Dispose();
+        }
     }
 
     void OnConnected(Qx.Interception.Session session)

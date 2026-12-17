@@ -11,11 +11,59 @@ index c330967..ad53847 100644
  
          _searchReplacePanel = SearchPanel.Install(this);
      }
+diff --git a/src/RoslynPad.Editor.Windows/Shared/ContextActionsRenderer.cs b/src/RoslynPad.Editor.Windows/Shared/ContextActionsRenderer.cs
+index d30aa97..c590d33 100644
+--- a/src/RoslynPad.Editor.Windows/Shared/ContextActionsRenderer.cs
++++ b/src/RoslynPad.Editor.Windows/Shared/ContextActionsRenderer.cs
+@@ -24,7 +24,7 @@ using System.Globalization;
+ 
+ namespace RoslynPad.Editor;
+ 
+-public sealed class ContextActionsRenderer
++public sealed class ContextActionsRenderer : IDisposable
+ {
+     private const int DelayMoveMilliseconds = 500;
+ 
+@@ -63,6 +63,22 @@ public sealed class ContextActionsRenderer
+         _delayMoveTimer.Tick += TimerMoveTick;
+     }
+ 
++    public void Dispose()
++    {
++        _delayMoveTimer.Stop();
++        _delayMoveTimer.Tick -= TimerMoveTick;
++        Cancel();
++        _cancellationTokenSource?.Dispose();
++        _cancellationTokenSource = null;
++        _editor.TextArea.Caret.PositionChanged -= CaretPositionChanged;
++        _editor.KeyDown -= ContextActionsRenderer_KeyDown;
++        _providers.CollectionChanged -= Providers_CollectionChanged;
++        _editor.TextArea.TextView.ScrollOffsetChanged -= ScrollChanged;
++        _editor.TextArea.LeftMargins.Remove(_bulbMargin);
++        _providers.Clear();
++        _actions.Clear();
++    }
++
+     public ImageSource? IconImage
+     {
+         get => _iconImage;
 diff --git a/src/RoslynPad.Editor.Windows/Shared/RoslynCodeEditor.cs b/src/RoslynPad.Editor.Windows/Shared/RoslynCodeEditor.cs
-index f10ef7f..bd44021 100644
+index f10ef7f..e537e19 100644
 --- a/src/RoslynPad.Editor.Windows/Shared/RoslynCodeEditor.cs
 +++ b/src/RoslynPad.Editor.Windows/Shared/RoslynCodeEditor.cs
-@@ -30,8 +30,13 @@ public class RoslynCodeEditor : CodeTextEditor
+@@ -15,8 +15,10 @@ namespace RoslynPad.Editor;
+ 
+ public class RoslynCodeEditor : CodeTextEditor
+ {
+-    private static readonly SearchValues<char> s_formattingTriggerChars = SearchValues.Create(";{}#nte:)");
++    private static readonly SearchValues<char> s_formattingTriggerChars = SearchValues.Create(";{}#:)");
+     private readonly TextMarkerService _textMarkerService;
++    private IDisposable? _foldingSubscription;
++    private IDiagnosticsUpdater? _diagnosticsUpdater;
+     private BraceMatcherHighlightRenderer? _braceMatcherHighlighter;
+     private ContextActionsRenderer? _contextActionsRenderer;
+     private IClassificationHighlightColors? _classificationHighlightColors;
+@@ -30,20 +32,25 @@ public class RoslynCodeEditor : CodeTextEditor
      private ICodeFormattingService? _codeFormattingService;
      private SnippetManager? _snippetManager;
  
@@ -30,7 +78,21 @@ index f10ef7f..bd44021 100644
          _textMarkerService = new TextMarkerService(this);
          TextArea.TextView.BackgroundRenderers.Add(_textMarkerService);
          TextArea.TextView.LineTransformers.Add(_textMarkerService);
-@@ -129,7 +134,7 @@ public class RoslynCodeEditor : CodeTextEditor
+         TextArea.Caret.PositionChanged += CaretOnPositionChanged;
+         TextArea.TextEntered += OnRoslynTextEntered;
+ 
+-        Observable.FromEventPattern<EventHandler, EventArgs>(
++        _foldingSubscription = Observable.FromEventPattern<EventHandler, EventArgs>(
+             h => TextArea.TextView.Document.TextChanged += h,
+             h => TextArea.TextView.Document.TextChanged -= h)
+             .Throttle(TimeSpan.FromSeconds(2))
+             .ObserveOn(SynchronizationContext.Current!)
+-            .Subscribe(_ => RefreshFoldings().ConfigureAwait(true));
++            .Subscribe(ev => { if (IsCodeFoldingEnabled) _ = RefreshFoldings(); });
+     }
+ 
+     private async void OnTextChanged(object? sender, EventArgs e)
+@@ -129,7 +136,7 @@ public class RoslynCodeEditor : CodeTextEditor
          RaiseEvent(e);
      }
  
@@ -39,11 +101,26 @@ index f10ef7f..bd44021 100644
      {
          _roslynHost = roslynHost ?? throw new ArgumentNullException(nameof(roslynHost));
          _classificationHighlightColors = highlightColors ?? throw new ArgumentNullException(nameof(highlightColors));
-@@ -164,7 +169,10 @@ public class RoslynCodeEditor : CodeTextEditor
+@@ -149,7 +156,8 @@ public class RoslynCodeEditor : CodeTextEditor
+             roslynHost.AddDocument(new DocumentCreationArgs(avalonEditTextContainer, workingDirectory, sourceCodeKind,
+                 avalonEditTextContainer.UpdateText));
+ 
+-        roslynHost.GetWorkspaceService<IDiagnosticsUpdater>(_documentId).DiagnosticsChanged += ProcessDiagnostics;
++        _diagnosticsUpdater = roslynHost.GetWorkspaceService<IDiagnosticsUpdater>(_documentId);
++        _diagnosticsUpdater.DiagnosticsChanged += ProcessDiagnostics;
+ 
+         if (roslynHost.GetDocument(_documentId) is { } document)
+         {
+@@ -163,8 +171,14 @@ public class RoslynCodeEditor : CodeTextEditor
+ 
          TextArea.IndentationStrategy = new RoslynIndentationStrategy(roslynHost, _documentId);
  
-         AppendText(documentText);
+-        AppendText(documentText);
 -        Document.UndoStack.ClearAll();
++        if (!string.IsNullOrEmpty(documentText))
++        {
++            AppendText(documentText);
++        }
 +        if (!preserveUndoStack)
 +        {
 +            Document.UndoStack.ClearAll();
@@ -51,3 +128,236 @@ index f10ef7f..bd44021 100644
          AsyncToolTipRequest = OnAsyncToolTipRequest;
  
          _contextActionsRenderer = new ContextActionsRenderer(this, _textMarkerService) { IconImage = ContextActionsIcon };
+@@ -183,11 +197,45 @@ public class RoslynCodeEditor : CodeTextEditor
+         return _documentId;
+     }
+ 
++    public void Detach()
++    {
++        if (_diagnosticsUpdater != null)
++        {
++            _diagnosticsUpdater.DiagnosticsChanged -= ProcessDiagnostics;
++            _diagnosticsUpdater = null;
++        }
++        _foldingSubscription?.Dispose();
++        _foldingSubscription = null;
++        if (_braceMatchingCts != null)
++        {
++            _braceMatchingCts.Cancel();
++            _braceMatchingCts.Dispose();
++            _braceMatchingCts = null;
++        }
++        _contextActionsRenderer?.Dispose();
++        _contextActionsRenderer = null;
++        if (_colorizer != null)
++        {
++            TextArea.TextView.LineTransformers.Remove(_colorizer);
++            _colorizer.Dispose();
++            _colorizer = null;
++        }
++        TextArea.Caret.PositionChanged -= CaretOnPositionChanged;
++        TextArea.TextEntered -= OnRoslynTextEntered;
++        CompletionProvider = null;
++        AsyncToolTipRequest = null;
++        _textMarkerService.Clear();
++        _roslynHost = null;
++        _documentId = null;
++    }
++
+     public void RefreshHighlighting()
+     {
+         if (_colorizer != null)
+         {
+             TextArea.TextView.LineTransformers.Remove(_colorizer);
++            _colorizer.Dispose();
++            _colorizer = null;
+         }
+ 
+         if (_documentId != null && _roslynHost != null && _classificationHighlightColors != null)
+@@ -204,7 +252,12 @@ public class RoslynCodeEditor : CodeTextEditor
+             return;
+         }
+ 
+-        _braceMatchingCts?.Cancel();
++        if (_braceMatchingCts != null)
++        {
++            _braceMatchingCts.Cancel();
++            _braceMatchingCts.Dispose();
++            _braceMatchingCts = null;
++        }
+ 
+         if (_braceMatchingService == null)
+         {
+diff --git a/src/RoslynPad.Editor.Windows/Shared/RoslynHighlightingColorizer.cs b/src/RoslynPad.Editor.Windows/Shared/RoslynHighlightingColorizer.cs
+index 2dea7bc..35e2d92 100644
+--- a/src/RoslynPad.Editor.Windows/Shared/RoslynHighlightingColorizer.cs
++++ b/src/RoslynPad.Editor.Windows/Shared/RoslynHighlightingColorizer.cs
+@@ -3,12 +3,23 @@ using RoslynPad.Roslyn;
+ 
+ namespace RoslynPad.Editor;
+ 
+-public sealed class RoslynHighlightingColorizer(DocumentId documentId, IRoslynHost roslynHost, IClassificationHighlightColors highlightColors) : HighlightingColorizer
++public sealed class RoslynHighlightingColorizer(DocumentId documentId, IRoslynHost roslynHost, IClassificationHighlightColors highlightColors) : HighlightingColorizer, IDisposable
+ {
+     private readonly DocumentId _documentId = documentId;
+     private readonly IRoslynHost _roslynHost = roslynHost;
+     private readonly IClassificationHighlightColors _highlightColors = highlightColors;
++    private RoslynSemanticHighlighter? _highlighter;
+ 
+-    protected override IHighlighter CreateHighlighter(TextView textView, TextDocument document) =>
+-        new RoslynSemanticHighlighter(textView, document, _documentId, _roslynHost, _highlightColors);
++    protected override IHighlighter CreateHighlighter(TextView textView, TextDocument document)
++    {
++        _highlighter?.Dispose();
++        _highlighter = new RoslynSemanticHighlighter(textView, document, _documentId, _roslynHost, _highlightColors);
++        return _highlighter;
++    }
++
++    public void Dispose()
++    {
++        _highlighter?.Dispose();
++        _highlighter = null;
++    }
+ }
+diff --git a/src/RoslynPad.Editor.Windows/Shared/RoslynSemanticHighlighter.cs b/src/RoslynPad.Editor.Windows/Shared/RoslynSemanticHighlighter.cs
+index fe89ac5..aa1b2dd 100644
+--- a/src/RoslynPad.Editor.Windows/Shared/RoslynSemanticHighlighter.cs
++++ b/src/RoslynPad.Editor.Windows/Shared/RoslynSemanticHighlighter.cs
+@@ -16,6 +16,7 @@
+ // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ // DEALINGS IN THE SOFTWARE.
+ 
++using System.Reactive.Disposables;
+ using System.Reactive.Linq;
+ using Microsoft.CodeAnalysis;
+ using Microsoft.CodeAnalysis.Classification;
+@@ -34,10 +35,13 @@ internal sealed class RoslynSemanticHighlighter : IHighlighter
+     private readonly DocumentId _documentId;
+     private readonly IRoslynHost _roslynHost;
+     private readonly IClassificationHighlightColors _highlightColors;
+-    private readonly List<CachedLine>? _cachedLines;
++    private readonly Dictionary<IDocumentLine, CachedLine>? _cachedLines;
++    private readonly Queue<IDocumentLine>? _cacheOrder;
+     private readonly Subject<FrozenLine> _subject;
++    private readonly CompositeDisposable _subscriptions = new();
+     private readonly List<(FrozenLine line, List<HighlightedSection> sections)> _changes;
+     private readonly SynchronizationContext? _syncContext;
++    private volatile bool _disposed;
+ 
+     private volatile bool _inHighlightingGroup;
+     private int? _updatedLine;
+@@ -50,14 +54,12 @@ internal sealed class RoslynSemanticHighlighter : IHighlighter
+         _roslynHost = roslynHost;
+         _highlightColors = highlightColors;
+         _subject = new Subject<FrozenLine>();
+-        _subject.GroupBy(c => c.LineNumber).Subscribe(SubscribeToLineGroup);
++        _subscriptions.Add(_subject.GroupBy(c => c.LineNumber).Subscribe(SubscribeToLineGroup));
+ 
+         if (document is TextDocument)
+         {
+-            // Use the cache only for the live AvalonEdit document
+-            // Highlighting in read-only documents (e.g. search results) does
+-            // not need the cache as it does not need to highlight the same line multiple times
+-            _cachedLines = [];
++            _cachedLines = new Dictionary<IDocumentLine, CachedLine>(CacheSize);
++            _cacheOrder = new Queue<IDocumentLine>(CacheSize);
+         }
+ 
+         _changes = [];
+@@ -66,7 +68,14 @@ internal sealed class RoslynSemanticHighlighter : IHighlighter
+ 
+     public void Dispose()
+     {
++        if (_disposed)
++            return;
++        _disposed = true;
++        _subscriptions.Dispose();
++        try { _subject.OnCompleted(); } catch { }
+         _subject.Dispose();
++        _cachedLines?.Clear();
++        _cacheOrder?.Clear();
+     }
+ 
+     public event HighlightingStateChangedEventHandler? HighlightingStateChanged;
+@@ -88,7 +97,7 @@ internal sealed class RoslynSemanticHighlighter : IHighlighter
+ 
+     private void UpdateHighlightingSectionsNoCheck(FrozenLine line, List<HighlightedSection> sections)
+     {
+-        if (!IsCurrentLine(line))
++        if (_disposed || !IsCurrentLine(line))
+         {
+             return;
+         }
+@@ -133,27 +142,20 @@ internal sealed class RoslynSemanticHighlighter : IHighlighter
+         var documentLine = _document.GetLineByNumber(lineNumber);
+         var newVersion = _document.Version;
+         CachedLine? cachedLine = null;
+-        if (_cachedLines != null)
++        if (_cachedLines != null && _cachedLines.TryGetValue(documentLine, out var line))
+         {
+-            for (var i = 0; i < _cachedLines.Count; i++)
++            if (newVersion == null || !newVersion.BelongsToSameDocumentAs(line.OldVersion))
+             {
+-                var line = _cachedLines[i];
+-                if (line.DocumentLine != documentLine) continue;
+-                if (newVersion == null || !newVersion.BelongsToSameDocumentAs(line.OldVersion))
+-                {
+-                    // cannot list changes from old to new: we can't update the cache, so we'll remove it
+-                    _cachedLines.RemoveAt(i);
+-                }
+-                else
+-                {
+-                    cachedLine = line;
+-                }
++                _cachedLines.Remove(documentLine);
++            }
++            else
++            {
++                cachedLine = line;
+             }
+ 
+             if (cachedLine != null && cachedLine.IsValid && newVersion?.CompareAge(cachedLine.OldVersion) == 0 &&
+                 cachedLine.DocumentLine.Length == documentLine.Length)
+             {
+-                // the file hasn't changed since the cache was created, so just reuse the old highlighted line
+                 return cachedLine.HighlightedLine;
+             }
+         }
+@@ -218,10 +220,12 @@ internal sealed class RoslynSemanticHighlighter : IHighlighter
+ 
+     private void SubscribeToLineGroup(IObservable<FrozenLine> observable)
+     {
+-        var connectible = observable.Throttle(TimeSpan.FromMilliseconds(DelayInMs))
++        if (_disposed)
++            return;
++        _subscriptions.Add(observable
++            .Throttle(TimeSpan.FromMilliseconds(DelayInMs))
+             .SelectMany(SubscribeToLine)
+-            .Replay();
+-        connectible.Connect();
++            .Subscribe(_ => { }, _ => { }));
+     }
+ 
+     private async Task<object?> SubscribeToLine(FrozenLine line)
+@@ -279,14 +283,16 @@ internal sealed class RoslynSemanticHighlighter : IHighlighter
+ 
+     private void CacheLine(HighlightedLine line)
+     {
+-        if (_cachedLines != null && _document.Version != null)
++        if (_cachedLines != null && _cacheOrder != null && _document.Version != null)
+         {
+-            _cachedLines.Add(new CachedLine(line, _document.Version));
++            if (!_cachedLines.ContainsKey(line.DocumentLine))
++                _cacheOrder.Enqueue(line.DocumentLine);
++            _cachedLines[line.DocumentLine] = new CachedLine(line, _document.Version);
+ 
+-            // Clean cache once it gets too big
+-            if (_cachedLines.Count > CacheSize)
++            while (_cachedLines.Count > CacheSize && _cacheOrder.Count > 0)
+             {
+-                _cachedLines.RemoveRange(0, CacheSize / 2);
++                var oldest = _cacheOrder.Dequeue();
++                _cachedLines.Remove(oldest);
+             }
+         }
+     }

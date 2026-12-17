@@ -333,12 +333,21 @@ public sealed partial class ScriptDocument : ObservableObject, IRunSource, IDisp
     void ProbePanel()
     {
         bool discovered = !HasUi;
-        Describe(UiSpec.Parse(Text));
+        string text = Text;
+        if (!text.Contains("@ui:", StringComparison.OrdinalIgnoreCase))
+        {
+            if (HasUi || PanelRequired || PanelConsole is not null)
+                Describe(UiSpec.Parse(""));
+            if (PanelMode)
+                PanelMode = false;
+            return;
+        }
+        Describe(UiSpec.Parse(text));
         SeedConsole();
         if (!HasUi && PanelMode)
             PanelMode = false;
         if (PanelMode)
-            Panel.Rebuild(Text);
+            Panel.Rebuild(text);
         if (discovered && HasUi)
         {
             SetPanelMode(true);

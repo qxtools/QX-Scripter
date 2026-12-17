@@ -39,6 +39,12 @@ public sealed class EditorSurface : Panel
         }
     }
 
+    public void ReleaseAll()
+    {
+        foreach (ScriptDocument document in _views.Keys.ToArray())
+            Drop(document);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);

@@ -23,6 +23,8 @@ namespace Qx.Desktop.Views.Editor;
 public sealed partial class ScriptEditorView : UserControl
 {
     readonly UiDirectiveColorizer _directives;
+    readonly IBrush?[] _directive_brushes = new IBrush?[7];
+    bool _brushes_valid;
     readonly Border _action_space = new() { Width = 16, Margin = new Thickness(0, 0, 5, 0) };
     RoslynHostProvider? _hosts;
     EditorPreferences? _preferences;
@@ -80,7 +82,9 @@ public sealed partial class ScriptEditorView : UserControl
         Apply(preferences);
         preferences.PropertyChanged += OnPreferencesChanged;
         Plain.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition("C#");
-        Plain.Document = new AvaloniaEdit.Document.TextDocument(document.Text);
+        var textDocument = new AvaloniaEdit.Document.TextDocument(document.Text);
+        textDocument.UndoStack.SizeLimit = 200;
+        Plain.Document = textDocument;
         Adopt(Plain);
     }
 
@@ -194,6 +198,7 @@ public sealed partial class ScriptEditorView : UserControl
 
     void CloseDocument()
     {
+        _code?.Detach();
         if (_roslyn_document is { } id)
             _roslyn?.CloseDocument(id);
         _roslyn_text?.Dispose();
@@ -301,6 +306,7 @@ public sealed partial class ScriptEditorView : UserControl
 
     void OnThemeChanged(object? sender, EventArgs args)
     {
+        _brushes_valid = false;
         if (_code is { } code && ReferenceEquals(_surface, code))
         {
             code.ClassificationHighlightColors = ThemeColors();
@@ -314,16 +320,21 @@ public sealed partial class ScriptEditorView : UserControl
 
     Color? TokenColor(string key) => TokenBrush(key) is ISolidColorBrush brush ? brush.Color : null;
 
-    IBrush? DirectiveBrush(DirectiveRole role) => TokenBrush(role switch
+    IBrush? DirectiveBrush(DirectiveRole role)
     {
-        DirectiveRole.Comment => "QxSyntaxCommentBrush",
-        DirectiveRole.Keyword => "QxSyntaxKeywordBrush",
-        DirectiveRole.String => "QxSyntaxStringBrush",
-        DirectiveRole.Number => "QxSyntaxNumberBrush",
-        DirectiveRole.Type => "QxSyntaxTypeBrush",
-        DirectiveRole.Parameter => "QxSyntaxParameterBrush",
-        _ => "QxSyntaxPunctuationBrush"
-    });
+        if (!_brushes_valid)
+        {
+            _directive_brushes[(int)DirectiveRole.Comment] = TokenBrush("QxSyntaxCommentBrush");
+            _directive_brushes[(int)DirectiveRole.Keyword] = TokenBrush("QxSyntaxKeywordBrush");
+            _directive_brushes[(int)DirectiveRole.String] = TokenBrush("QxSyntaxStringBrush");
+            _directive_brushes[(int)DirectiveRole.Number] = TokenBrush("QxSyntaxNumberBrush");
+            _directive_brushes[(int)DirectiveRole.Type] = TokenBrush("QxSyntaxTypeBrush");
+            _directive_brushes[(int)DirectiveRole.Parameter] = TokenBrush("QxSyntaxParameterBrush");
+            _directive_brushes[(int)DirectiveRole.Punctuation] = TokenBrush("QxSyntaxPunctuationBrush");
+            _brushes_valid = true;
+        }
+        return _directive_brushes[(int)role];
+    }
 
     IBrush? TokenBrush(string key) =>
         this.TryFindResource(key, ActualThemeVariant, out object? found) && found is IBrush brush ? brush : null;

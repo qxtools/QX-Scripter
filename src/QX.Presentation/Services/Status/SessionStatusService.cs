@@ -29,6 +29,7 @@ public sealed class SessionStatusService : ISessionStatusService, IAlwaysOn, IDi
     readonly ThrottledSignal _refresh;
     readonly CoalescingSignal _profile_changed;
     readonly SerialOperation _profile_reads = new();
+    readonly IDisposable _runtime_hook;
     readonly IDisposable _profile_subscription;
     readonly ITimer _activity;
     readonly Lock _gate = new();
@@ -50,24 +51,51 @@ public sealed class SessionStatusService : ISessionStatusService, IAlwaysOn, IDi
         ArgumentNullException.ThrowIfNull(time);
         _refresh = new ThrottledSignal(dispatcher, time, RefreshInterval, Apply);
         _profile_changed = new CoalescingSignal(dispatcher, QueueProfileRead);
-        GEarthExtension extension = runtime.Extension;
-        extension.InterceptorConnected += OnSessionSignal;
-        extension.InterceptorDisconnected += OnSessionSignal;
-        extension.Connected += OnConnected;
-        extension.Disconnected += OnSessionSignal;
-        RoomManager room = runtime.Game.Room;
-        room.Entered += OnRoomSignal;
-        room.Ready += OnRoomSignal;
-        room.Left += OnRoomSignal;
-        room.RoomDataUpdated += OnRoomData;
-        room.AvatarsAdded += OnAvatarsAdded;
-        room.AvatarRemoved += OnAvatarChanged;
-        room.FloorItemsLoaded += OnRoomSignal;
-        room.WallItemsLoaded += OnRoomSignal;
-        room.FloorItemAdded += OnFloorItemAdded;
-        room.FloorItemRemoved += OnItemRemoved;
-        room.WallItemAdded += OnWallItemAdded;
-        room.WallItemRemoved += OnItemRemoved;
+        _mcp_port = runtime.ConfiguredMcpPort;
+        _runtime_hook = runtime.WhenReady(
+            host =>
+            {
+                GEarthExtension extension = host.Extension;
+                extension.InterceptorConnected += OnSessionSignal;
+                extension.InterceptorDisconnected += OnSessionSignal;
+                extension.Connected += OnConnected;
+                extension.Disconnected += OnSessionSignal;
+                RoomManager room = host.Game.Room;
+                room.Entered += OnRoomSignal;
+                room.Ready += OnRoomSignal;
+                room.Left += OnRoomSignal;
+                room.RoomDataUpdated += OnRoomData;
+                room.AvatarsAdded += OnAvatarsAdded;
+                room.AvatarRemoved += OnAvatarChanged;
+                room.FloorItemsLoaded += OnRoomSignal;
+                room.WallItemsLoaded += OnRoomSignal;
+                room.FloorItemAdded += OnFloorItemAdded;
+                room.FloorItemRemoved += OnItemRemoved;
+                room.WallItemAdded += OnWallItemAdded;
+                room.WallItemRemoved += OnItemRemoved;
+                OnRoomSignal();
+            },
+            host =>
+            {
+                GEarthExtension extension = host.Extension;
+                extension.InterceptorConnected -= OnSessionSignal;
+                extension.InterceptorDisconnected -= OnSessionSignal;
+                extension.Connected -= OnConnected;
+                extension.Disconnected -= OnSessionSignal;
+                RoomManager room = host.Game.Room;
+                room.Entered -= OnRoomSignal;
+                room.Ready -= OnRoomSignal;
+                room.Left -= OnRoomSignal;
+                room.RoomDataUpdated -= OnRoomData;
+                room.AvatarsAdded -= OnAvatarsAdded;
+                room.AvatarRemoved -= OnAvatarChanged;
+                room.FloorItemsLoaded -= OnRoomSignal;
+                room.WallItemsLoaded -= OnRoomSignal;
+                room.FloorItemAdded -= OnFloorItemAdded;
+                room.FloorItemRemoved -= OnItemRemoved;
+                room.WallItemAdded -= OnWallItemAdded;
+                room.WallItemRemoved -= OnItemRemoved;
+            });
         runs.Changed += OnRunsChanged;
         gateway.SessionChanged += OnGatewaySession;
         _profile_subscription = gateway.SubscribeSignal(ApiIds.ProfileChanged, _profile_changed);
@@ -81,10 +109,10 @@ public sealed class SessionStatusService : ISessionStatusService, IAlwaysOn, IDi
 
     public void RefreshRuntime()
     {
-        if (_stopped)
+        if (_stopped || _runtime.TryGetHost() is not { } host)
             return;
-        HostServiceStatus mcp = _runtime.Status.Mcp;
-        int port = _runtime.Mcp.Port;
+        HostServiceStatus mcp = host.Status.Mcp;
+        int port = host.Mcp.Port;
         lock (_gate)
         {
             _mcp_running = mcp.Phase == HostServicePhase.Running;
@@ -101,24 +129,7 @@ public sealed class SessionStatusService : ISessionStatusService, IAlwaysOn, IDi
 
     public void Dispose()
     {
-        GEarthExtension extension = _runtime.Extension;
-        extension.InterceptorConnected -= OnSessionSignal;
-        extension.InterceptorDisconnected -= OnSessionSignal;
-        extension.Connected -= OnConnected;
-        extension.Disconnected -= OnSessionSignal;
-        RoomManager room = _runtime.Game.Room;
-        room.Entered -= OnRoomSignal;
-        room.Ready -= OnRoomSignal;
-        room.Left -= OnRoomSignal;
-        room.RoomDataUpdated -= OnRoomData;
-        room.AvatarsAdded -= OnAvatarsAdded;
-        room.AvatarRemoved -= OnAvatarChanged;
-        room.FloorItemsLoaded -= OnRoomSignal;
-        room.WallItemsLoaded -= OnRoomSignal;
-        room.FloorItemAdded -= OnFloorItemAdded;
-        room.FloorItemRemoved -= OnItemRemoved;
-        room.WallItemAdded -= OnWallItemAdded;
-        room.WallItemRemoved -= OnItemRemoved;
+        _runtime_hook.Dispose();
         _runs.Changed -= OnRunsChanged;
         _gateway.SessionChanged -= OnGatewaySession;
         _stopped = true;
@@ -162,7 +173,11 @@ public sealed class SessionStatusService : ISessionStatusService, IAlwaysOn, IDi
             _profile_changed.Raise();
     }
 
-    void OnActivityTick(object? state) => RefreshRuntime();
+    void OnActivityTick(object? state)
+    {
+        if (_runtime.TryGetHost()?.Mcp.LastRequestUtc is not null)
+            RefreshRuntime();
+    }
 
     void QueueProfileRead() => _dispatcher.Post(RefreshProfileAsync);
 
@@ -211,9 +226,37 @@ public sealed class SessionStatusService : ISessionStatusService, IAlwaysOn, IDi
 
     SessionStatus Snapshot()
     {
-        GEarthExtension extension = _runtime.Extension;
+        ScripterRuntime? host = _runtime.TryGetHost();
+        if (host is null)
+        {
+            int pending_mcp_port;
+            lock (_gate)
+                pending_mcp_port = _mcp_port;
+            return new SessionStatus(
+                false,
+                _runtime.Launch.GEarth.Port,
+                false,
+                "",
+                "",
+                false,
+                0,
+                "",
+                0,
+                0,
+                0,
+                0,
+                0,
+                null,
+                false,
+                pending_mcp_port,
+                "",
+                null,
+                _runs.RunningCount);
+        }
+
+        GEarthExtension extension = host.Extension;
         GameSession? session = extension.Session;
-        RoomFacts room = RoomState();
+        RoomFacts room = RoomState(host);
         string? user;
         bool mcp_running;
         int mcp_port;
@@ -244,16 +287,16 @@ public sealed class SessionStatusService : ISessionStatusService, IAlwaysOn, IDi
             mcp_running,
             mcp_port,
             mcp_failure,
-            _runtime.Mcp.LastRequestUtc,
+            host.Mcp.LastRequestUtc,
             _runs.RunningCount);
     }
 
-    RoomFacts RoomState()
+    RoomFacts RoomState(ScripterRuntime host)
     {
         if (!_room_stale)
             return _room;
         _room_stale = false;
-        _room = _runtime.Game.Room.Capture(Facts);
+        _room = host.Game.Room.Capture(Facts);
         return _room;
     }
 
@@ -262,24 +305,27 @@ public sealed class SessionStatusService : ISessionStatusService, IAlwaysOn, IDi
         int users = 0;
         int bots = 0;
         int pets = 0;
-        foreach (Avatar avatar in room.Avatars)
+        if (room.AvatarCount > 0)
         {
-            switch (avatar.Type)
+            foreach (Avatar avatar in room.Avatars)
             {
-                case AvatarType.User:
-                    users++;
-                    break;
-                case AvatarType.Pet:
-                    pets++;
-                    break;
-                default:
-                    bots++;
-                    break;
+                switch (avatar.Type)
+                {
+                    case AvatarType.User:
+                        users++;
+                        break;
+                    case AvatarType.Pet:
+                        pets++;
+                        break;
+                    default:
+                        bots++;
+                        break;
+                }
             }
         }
         long id = room.RoomId;
         string name = room.Name.Length > 0 ? room.Name : id > 0 ? "Room" : "";
-        return new RoomFacts(room.IsInRoom, id, name, users, bots, pets, room.FloorItems.Count, room.WallItems.Count);
+        return new RoomFacts(room.IsInRoom, id, name, users, bots, pets, room.FloorItemCount, room.WallItemCount);
     }
 
     readonly record struct RoomFacts(bool InRoom, long Id, string Name, int Users, int Bots, int Pets, int FloorItems, int WallItems);

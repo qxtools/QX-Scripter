@@ -68,32 +68,28 @@ public sealed class ShellStartup
                 _bridge.Attach(_bridge_targets[0]);
             return Task.CompletedTask;
         });
+
+        Task runtimeStep = StepAsync("runtime", async () =>
+        {
+            await _runtime.StartAsync(lifetime);
+            _status.RefreshRuntime();
+            _runtime.TransportTask.Observe("host");
+        });
+        Task panicStep = StepAsync("panic key", async () =>
+        {
+            await _panic.RegisterAsync(lifetime);
+            _commands.Update(ShellCommandCatalog.RunStopAll, command => command with { GestureText = _panic.GestureText });
+        });
+
         await StepAsync("workspace restore", () => _workspace.RestoreAsync(lifetime));
         await StepAsync("navigation", () =>
         {
             _navigation.Start();
             return Task.CompletedTask;
         });
-        await StepAsync("runtime", async () =>
-        {
-            await _runtime.StartAsync(lifetime);
-            _status.RefreshRuntime();
-            _runtime.TransportTask.Observe("host");
-        });
-        await StepAsync("panic key", async () =>
-        {
-            await _panic.RegisterAsync(lifetime);
-            _commands.Update(ShellCommandCatalog.RunStopAll, command => command with { GestureText = _panic.GestureText });
-        });
-        await StepAsync("editor warm-up", () =>
-        {
-            if (_workspace.IsCodeViewActive)
-            {
-                foreach (IEditorWarmup warmup in _warmups)
-                    warmup.WarmUp();
-            }
-            return Task.CompletedTask;
-        });
+
+        await Task.WhenAll(runtimeStep, panicStep);
+
         await StepAsync("updates", () =>
         {
             _updates.Start();

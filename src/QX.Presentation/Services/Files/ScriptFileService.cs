@@ -27,13 +27,20 @@ public sealed class ScriptFileService(IAppPaths paths) : IScriptFileService
             if (!Directory.Exists(ScriptsDirectory))
                 return [];
             var entries = new List<ScriptFileEntry>();
+            var seen = new HashSet<string>(PathComparison.Comparer);
             foreach (string path in Directory.EnumerateFiles(ScriptsDirectory, "*" + ScriptFileName.Extension, SearchOption.TopDirectoryOnly))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var info = new FileInfo(path);
                 if (!info.Exists)
                     continue;
+                seen.Add(info.FullName);
                 entries.Add(new ScriptFileEntry(info.FullName, ScriptFileName.NameOf(info.FullName), info.LastWriteTimeUtc, info.Length, HeaderOf(info)));
+            }
+            foreach (string known in _headers.Keys)
+            {
+                if (!seen.Contains(known))
+                    _headers.TryRemove(known, out _);
             }
             return entries;
         }, cancellationToken);
@@ -98,6 +105,7 @@ public sealed class ScriptFileService(IAppPaths paths) : IScriptFileService
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(to)!);
                 File.Move(from, to, overwrite: true);
+                _headers.TryRemove(from, out _);
                 return FileOperationResult.Ok;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)

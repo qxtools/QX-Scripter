@@ -47,8 +47,7 @@
       <ContentControl Name="Palette"
                       Margin="{DynamicResource QxPaletteTopMargin}"
                       HorizontalAlignment="Center"
-                      VerticalAlignment="Top"
-                      Content="{Binding Palette}" />
+                      VerticalAlignment="Top" />
     </Panel>
   </Grid>
 

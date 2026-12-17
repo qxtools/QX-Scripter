@@ -1,10 +1,13 @@
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Metadata;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia;
 
 namespace Qx.Desktop.Controls;
 
+[PseudoClasses(":spinning")]
 public sealed class Spinner : Control
 {
     public static readonly StyledProperty<double> SizeProperty =
@@ -21,6 +24,36 @@ public sealed class Spinner : Control
         AffectsRender<Spinner>(SizeProperty, ThicknessProperty, ForegroundProperty);
         AffectsMeasure<Spinner>(SizeProperty);
     }
+
+    public Spinner()
+    {
+        EffectiveViewportChanged += OnEffectiveViewportChanged;
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        UpdateSpinning();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        PseudoClasses.Set(":spinning", false);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsVisibleProperty)
+            UpdateSpinning();
+    }
+
+    void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs args) =>
+        UpdateSpinning();
+
+    void UpdateSpinning() =>
+        PseudoClasses.Set(":spinning", IsEffectivelyVisible);
 
     public double Size
     {

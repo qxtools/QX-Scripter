@@ -6,11 +6,11 @@
              x:Class="Qx.Desktop.Views.Library.LibraryView"
              x:DataType="vm:LibraryViewModel">
   <UserControl.Styles>
-    <Style Selector="Border.community-sheen">
+    <Style Selector="Button:pointerover Border.community-sheen">
       <Style.Animations>
-        <Animation Duration="0:0:4.8" IterationCount="Infinite">
+        <Animation Duration="0:0:2.2" IterationCount="Infinite">
           <KeyFrame Cue="0%"><Setter Property="TranslateTransform.X" Value="-80" /></KeyFrame>
-          <KeyFrame Cue="42%"><Setter Property="TranslateTransform.X" Value="210" /></KeyFrame>
+          <KeyFrame Cue="65%"><Setter Property="TranslateTransform.X" Value="210" /></KeyFrame>
           <KeyFrame Cue="100%"><Setter Property="TranslateTransform.X" Value="210" /></KeyFrame>
         </Animation>
       </Style.Animations>

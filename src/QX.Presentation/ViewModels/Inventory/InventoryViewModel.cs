@@ -165,14 +165,18 @@ public sealed partial class InventoryViewModel : PageViewModel, IVisibleItemsSin
     protected override async Task OnActivatedAsync(CancellationToken cancellationToken)
     {
         await ReadAsync(cancellationToken);
-        await LoadAsync(cancellationToken);
-        await ReadAsync(cancellationToken);
+        if (!_contents.Loaded)
+        {
+            await LoadAsync(cancellationToken);
+            await ReadAsync(cancellationToken);
+        }
     }
 
     protected override void OnDeactivated()
     {
         _rescan.Cancel();
         _scans.StopAsync().Observe("inventory");
+        _visible = [];
     }
 
     [RelayCommand(IncludeCancelCommand = true)]
@@ -450,7 +454,8 @@ public sealed partial class InventoryViewModel : PageViewModel, IVisibleItemsSin
     void Rearm()
     {
         bool moved = false;
-        foreach (InventoryRowViewModel row in _all.Rows)
+        IEnumerable<InventoryRowViewModel> target = _visible.Count > 0 ? _visible : _all.Rows;
+        foreach (InventoryRowViewModel row in target)
         {
             if (row.CanSell && _prices.Known(row.Kind) is { } held)
                 moved |= row.ShowPrice(held);

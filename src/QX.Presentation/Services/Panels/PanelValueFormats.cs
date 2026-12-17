@@ -6,6 +6,7 @@ namespace Qx.Presentation.Services.Panels;
 public static class PanelValueFormats
 {
     public const int MaxOutputLength = 1_000_000;
+    public const int TrimOutputTarget = 800_000;
     public const string TruncatedMarker = "[earlier output truncated]\n";
     public const double DefaultOutputHeight = 160;
     public const double DefaultTableHeight = 220;
@@ -68,12 +69,12 @@ public static class PanelValueFormats
         output.Append(text.ReplaceLineEndings("\n")).Append('\n');
         if (output.Length <= MaxOutputLength)
             return false;
-        int remove = output.Length - MaxOutputLength + TruncatedMarker.Length;
+        int remove = output.Length - TrimOutputTarget + TruncatedMarker.Length;
         while (remove < output.Length && output[remove] != '\n')
             remove++;
         if (remove < output.Length)
             remove++;
-        output.Remove(0, remove);
+        output.Remove(0, Math.Min(output.Length, remove));
         output.Insert(0, TruncatedMarker);
         return true;
     }

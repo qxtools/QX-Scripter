@@ -11,12 +11,38 @@ public sealed class SettingsStore : ISettingsStore, IDisposable
     public const double MinEditorFontSize = 8;
     public const double MaxEditorFontSize = 32;
 
+    static readonly Lock s_preload_gate = new();
+    static string? s_preload_path;
+    static Task<SettingsDocument>? s_preload_task;
+
     readonly AtomicJsonFile _file;
 
+    public static void Preload(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+        lock (s_preload_gate)
+        {
+            s_preload_path = path;
+            s_preload_task = Task.Run(() => Load(path));
+        }
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD002")]
     public SettingsStore(IAppPaths paths, IUiDispatcher dispatcher, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        Current = Load(paths.SettingsFile);
+        Task<SettingsDocument>? preloaded = null;
+        lock (s_preload_gate)
+        {
+            if (string.Equals(s_preload_path, paths.SettingsFile, StringComparison.OrdinalIgnoreCase))
+            {
+                preloaded = s_preload_task;
+                s_preload_path = null;
+                s_preload_task = null;
+            }
+        }
+        Current = preloaded is not null ? preloaded.GetAwaiter().GetResult() : Load(paths.SettingsFile);
         _file = new AtomicJsonFile(paths.SettingsFile, "settings", "Settings could not be saved", () => SettingsCodec.Write(Current), dispatcher, time);
     }
 

@@ -10,6 +10,7 @@ public sealed class HabboImageService : IImageService, IDisposable
     public static readonly TimeSpan FailureHold = TimeSpan.FromMinutes(30);
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
 
+    const int MaxFailed = 2048;
     readonly HttpClient _http;
     readonly TimeProvider _time;
     readonly string _root;
@@ -77,11 +78,25 @@ public sealed class HabboImageService : IImageService, IDisposable
         byte[]? raw = await DownloadAsync(url).ConfigureAwait(false);
         if (raw is null || !ImageBytes.LooksLikeImage(raw))
         {
-            _failed[url] = _time.GetUtcNow();
+            DateTimeOffset now = _time.GetUtcNow();
+            if (_failed.Count >= MaxFailed)
+                PruneFailed(now);
+            _failed[url] = now;
             return null;
         }
         await WriteDiskAsync(path, raw).ConfigureAwait(false);
         return raw;
+    }
+
+    void PruneFailed(DateTimeOffset now)
+    {
+        foreach (KeyValuePair<string, DateTimeOffset> entry in _failed)
+        {
+            if (now - entry.Value >= FailureHold)
+                _failed.TryRemove(entry.Key, out _);
+        }
+        if (_failed.Count >= MaxFailed)
+            _failed.Clear();
     }
 
     async Task<byte[]?> DownloadAsync(string url)

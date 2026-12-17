@@ -499,8 +499,10 @@ public sealed partial class SessionRules : IDisposable
         // standing on it; a click on empty floor is left alone.
         OutOf(MessageContracts.Room.Movement.LookTo, (request, intercept) =>
         {
-            var tile = new Point(request.X, request.Y);
             ClickAction action = ClickTo;
+            if (action is ClickAction.None && !NoTurn)
+                return;
+            var tile = new Point(request.X, request.Y);
             (User? target, long room_generation) target_scope = Game.Room.Capture(room =>
                 (room.Avatars
                     .OfType<User>()
@@ -1273,7 +1275,7 @@ public sealed partial class SessionRules : IDisposable
     /// index the room never handed out.
     /// </remarks>
     private void MuteChat(MessageContract<AvatarChat> contract) =>
-        In(contract, (chat, intercept) =>
+        In(contract, () => MuteAll || MuteBots || MutePets || MuteWired || MutePetCommands, (chat, intercept) =>
         {
             if (MuteAll)
             {
@@ -1361,6 +1363,24 @@ public sealed partial class SessionRules : IDisposable
     private void In<T>(MessageContract<T> contract, Action<T> handler)
         where T : IParserComposer<T> =>
         In(contract, (message, _) => handler(message));
+
+    private void In<T>(MessageContract<T> contract, Func<bool> enabled, Action<T, Intercept> handler)
+        where T : IParserComposer<T> =>
+        Bind(contract.Key, intercept =>
+        {
+            if (!enabled())
+                return;
+            try
+            {
+                PacketReader reader = intercept.Packet.Reader();
+                T message = contract.Parse(in reader);
+                if (reader.Available == 0)
+                    handler(message, intercept);
+            }
+            catch
+            {
+            }
+        });
 
     private void In<T>(MessageContract<T> contract, Action<T, Intercept> handler)
         where T : IParserComposer<T> =>

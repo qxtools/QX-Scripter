@@ -21,7 +21,7 @@ public sealed class DiagnosticsHub : IApplicationLog, IDisposable
     static readonly TimeSpan FileLockTimeout = TimeSpan.FromSeconds(2);
 
     readonly string _log_file;
-    readonly Mutex? _file_lock;
+    Mutex? _file_lock;
     readonly BlockingCollection<string> _lines = new(new ConcurrentQueue<string>());
     readonly ConcurrentQueue<Action> _flushes = new();
     readonly Queue<LogEntry> _pending = new();
@@ -32,13 +32,13 @@ public sealed class DiagnosticsHub : IApplicationLog, IDisposable
     FileStream? _file;
     CoalescingSignal? _drain;
     DesktopRuntime? _runtime;
+    IDisposable? _runtime_hook;
     long _sequence;
     int _disposed;
 
     DiagnosticsHub(string log_file)
     {
         _log_file = log_file;
-        _file_lock = CreateFileLock(log_file);
         Entries = new ReadOnlyObservableCollection<LogEntry>(_entries);
         _writer = new Thread(WriteLines) { IsBackground = true, Name = "QX log writer" };
     }
@@ -73,13 +73,15 @@ public sealed class DiagnosticsHub : IApplicationLog, IDisposable
         ArgumentNullException.ThrowIfNull(runtime);
         if (Interlocked.CompareExchange(ref _runtime, runtime, null) is not null)
             throw new InvalidOperationException("A runtime is already attached.");
-        runtime.Extension.InterceptFailed += OnInterceptFailed;
+        _runtime_hook = runtime.WhenReady(
+            host => host.Extension.InterceptFailed += OnInterceptFailed,
+            host => host.Extension.InterceptFailed -= OnInterceptFailed);
     }
 
     public void DetachRuntime()
     {
-        if (Interlocked.Exchange(ref _runtime, null) is { } runtime)
-            runtime.Extension.InterceptFailed -= OnInterceptFailed;
+        Interlocked.Exchange(ref _runtime, null);
+        Interlocked.Exchange(ref _runtime_hook, null)?.Dispose();
     }
 
     public void ReportInterceptFailure(Header packetHeader, Exception error, IMessageManager? messages)
@@ -198,6 +200,7 @@ public sealed class DiagnosticsHub : IApplicationLog, IDisposable
         var batch = new StringBuilder();
         try
         {
+            _file_lock = CreateFileLock(_log_file);
             Rotate();
             foreach (string line in _lines.GetConsumingEnumerable())
             {
@@ -225,6 +228,13 @@ public sealed class DiagnosticsHub : IApplicationLog, IDisposable
         batch.Clear();
         bool written = UnderFileLock(() =>
         {
+            if (_file is not null && _file.Length > RotationBytes)
+            {
+                _file.Dispose();
+                _file = null;
+                if (!IsOpenElsewhere(_log_file))
+                    File.Move(_log_file, _log_file + ".1", overwrite: true);
+            }
             _file ??= new FileStream(_log_file, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 0);
             _file.Seek(0, SeekOrigin.End);
             _file.Write(bytes);
@@ -291,5 +301,5 @@ public sealed class DiagnosticsHub : IApplicationLog, IDisposable
     }
 
     void OnInterceptFailed(Intercept intercept, Exception error) =>
-        ReportInterceptFailure(intercept.Packet.Header, error, Volatile.Read(ref _runtime)?.Messages);
+        ReportInterceptFailure(intercept.Packet.Header, error, Volatile.Read(ref _runtime)?.TryGetHost()?.Messages);
 }

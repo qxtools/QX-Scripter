@@ -527,8 +527,12 @@ public sealed partial class PanelTableNode : PanelNode
         OnPropertyChanged(nameof(RowCountText));
     }
 
+    const int MaxRows = 10_000;
+
     public void AddRow(IReadOnlyList<string> cells)
     {
+        while (Rows.Count >= MaxRows)
+            Rows.RemoveAt(0);
         Rows.Add(new PanelTableRow(cells));
         OnPropertyChanged(nameof(RowCountText));
     }

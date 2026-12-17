@@ -6,6 +6,7 @@ namespace Qx.Presentation.Services.Panels;
 
 public sealed class PanelRunLink : IDisposable
 {
+    const int MaxPendingUpdates = 4096;
     readonly PanelDocument _panel;
     readonly ScriptUiHost _host;
     readonly Queue<PendingUpdate> _pending = new();
@@ -83,6 +84,8 @@ public sealed class PanelRunLink : IDisposable
                 tail.Action = action;
             else
             {
+                while (_pending.Count >= MaxPendingUpdates)
+                    _pending.Dequeue();
                 _tail = new PendingUpdate(action, property, name);
                 _pending.Enqueue(_tail);
             }
@@ -120,13 +123,13 @@ public sealed class PanelRunLink : IDisposable
 
     void OnCleared(string name) => Enqueue(() => _panel.ClearByScript(name));
 
-    void OnChanged(string name, string value) => Enqueue(() => _panel.SetFieldValue(name, value));
+    void OnChanged(string name, string value) => Enqueue(() => _panel.SetFieldValue(name, value), nameof(OnChanged), name);
 
     void OnProgress(string name, double fraction) => Enqueue(() => _panel.SetProgress(name, fraction), nameof(OnProgress), name);
 
     void OnProgressDetail(string name, bool indeterminate, string caption) => Enqueue(() => _panel.SetProgressDetail(name, indeterminate, caption), nameof(OnProgressDetail), name);
 
-    void OnOptions(string name, IReadOnlyList<string> options, string selected) => Enqueue(() => _panel.SetOptions(name, options, selected));
+    void OnOptions(string name, IReadOnlyList<string> options, string selected) => Enqueue(() => _panel.SetOptions(name, options, selected), nameof(OnOptions), name);
 
     void OnValidation(string name, string message) => Enqueue(() => _panel.SetValidation(name, message), nameof(OnValidation), name);
 
@@ -138,7 +141,7 @@ public sealed class PanelRunLink : IDisposable
 
     void OnRowAdded(string table, IReadOnlyList<string> cells) => Enqueue(() => _panel.AddRow(table, cells));
 
-    void OnRowsSet(string table, IReadOnlyList<IReadOnlyList<string>> rows) => Enqueue(() => _panel.SetRows(table, rows));
+    void OnRowsSet(string table, IReadOnlyList<IReadOnlyList<string>> rows) => Enqueue(() => _panel.SetRows(table, rows), nameof(OnRowsSet), table);
 
     void OnToasted(string text, bool problem) => Enqueue(() => _panel.Toast(text, problem));
 

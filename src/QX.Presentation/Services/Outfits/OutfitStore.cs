@@ -17,25 +17,39 @@ internal sealed partial class OutfitJson : JsonSerializerContext;
 public sealed class OutfitStore : IOutfitStore, IDisposable
 {
     readonly List<SavedOutfit> _outfits = [];
+    readonly string _path;
     readonly AtomicJsonFile _file;
+    bool _loaded;
 
     public OutfitStore(IAppPaths paths, IUiDispatcher dispatcher, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        Load(paths.WardrobeFile);
-        _file = new AtomicJsonFile(paths.WardrobeFile, "wardrobe", "Wardrobe could not be saved", Serialize, dispatcher, time);
+        _path = paths.WardrobeFile;
+        _file = new AtomicJsonFile(_path, "wardrobe", "Wardrobe could not be saved", Serialize, dispatcher, time);
     }
 
-    public IReadOnlyList<SavedOutfit> Outfits => _outfits;
+    public IReadOnlyList<SavedOutfit> Outfits
+    {
+        get
+        {
+            EnsureLoaded();
+            return _outfits;
+        }
+    }
 
     public event Action? Changed;
 
-    public bool Contains(string figure) => IndexOf(figure) >= 0;
+    public bool Contains(string figure)
+    {
+        EnsureLoaded();
+        return IndexOf(figure) >= 0;
+    }
 
     public bool Add(SavedOutfit outfit)
     {
         ArgumentNullException.ThrowIfNull(outfit);
-        if (string.IsNullOrWhiteSpace(outfit.Figure) || Contains(outfit.Figure))
+        EnsureLoaded();
+        if (string.IsNullOrWhiteSpace(outfit.Figure) || IndexOf(outfit.Figure) >= 0)
             return false;
         _outfits.Add(outfit);
         Publish();
@@ -45,10 +59,11 @@ public sealed class OutfitStore : IOutfitStore, IDisposable
     public int AddRange(IEnumerable<SavedOutfit> outfits)
     {
         ArgumentNullException.ThrowIfNull(outfits);
+        EnsureLoaded();
         int added = 0;
         foreach (SavedOutfit outfit in outfits)
         {
-            if (string.IsNullOrWhiteSpace(outfit.Figure) || Contains(outfit.Figure))
+            if (string.IsNullOrWhiteSpace(outfit.Figure) || IndexOf(outfit.Figure) >= 0)
                 continue;
             _outfits.Add(outfit);
             added++;
@@ -61,6 +76,7 @@ public sealed class OutfitStore : IOutfitStore, IDisposable
     public int RemoveRange(IEnumerable<SavedOutfit> outfits)
     {
         ArgumentNullException.ThrowIfNull(outfits);
+        EnsureLoaded();
         int removed = 0;
         foreach (SavedOutfit outfit in outfits.ToArray())
         {
@@ -79,6 +95,7 @@ public sealed class OutfitStore : IOutfitStore, IDisposable
     {
         ArgumentNullException.ThrowIfNull(outfit);
         ArgumentNullException.ThrowIfNull(name);
+        EnsureLoaded();
         int at = IndexOf(outfit.Figure);
         if (at < 0)
             return false;
@@ -90,11 +107,19 @@ public sealed class OutfitStore : IOutfitStore, IDisposable
         return true;
     }
 
-    public Task FlushAsync(CancellationToken cancellationToken) => _file.FlushAsync(cancellationToken);
+    public Task FlushAsync(CancellationToken cancellationToken) => _loaded ? _file.FlushAsync(cancellationToken) : Task.CompletedTask;
 
-    public bool FlushNow(TimeSpan budget) => _file.FlushNow(budget);
+    public bool FlushNow(TimeSpan budget) => !_loaded || _file.FlushNow(budget);
 
     public void Dispose() => _file.Dispose();
+
+    void EnsureLoaded()
+    {
+        if (_loaded)
+            return;
+        _loaded = true;
+        Load(_path);
+    }
 
     int IndexOf(string figure) =>
         _outfits.FindIndex(kept => string.Equals(kept.Figure, figure, StringComparison.OrdinalIgnoreCase));

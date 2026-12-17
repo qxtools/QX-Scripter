@@ -31,9 +31,16 @@ public sealed class UniformTilePanel : VirtualizingPanel
     readonly Dictionary<Control, object?> _recycle_keys = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<object, Stack<Control>> _pool = [];
     readonly List<Rect> _slots = [];
+    readonly List<int> _unrealize_scratch = [];
     Rect _viewport;
     double _extent_height;
     int _columns = 1;
+    bool _slots_dirty = true;
+    double _last_layout_width = -1;
+    double _last_item_width = -1;
+    double _last_item_height = -1;
+    double _last_header_height = -1;
+    bool _last_stretch;
 
     static UniformTilePanel()
     {
@@ -86,9 +93,30 @@ public sealed class UniformTilePanel : VirtualizingPanel
         IReadOnlyList<object?> items = Items;
         double width = double.IsFinite(availableSize.Width) ? availableSize.Width : Math.Max(_viewport.Width, ItemWidth);
         _columns = Math.Max(1, (int)Math.Floor(width / ItemWidth));
-        LayoutSlots(items, width);
+        if (_slots_dirty ||
+            _slots.Count != items.Count ||
+            !width.Equals(_last_layout_width) ||
+            !ItemWidth.Equals(_last_item_width) ||
+            !ItemHeight.Equals(_last_item_height) ||
+            !HeaderHeight.Equals(_last_header_height) ||
+            StretchColumns != _last_stretch)
+        {
+            LayoutSlots(items, width);
+            _slots_dirty = false;
+            _last_layout_width = width;
+            _last_item_width = ItemWidth;
+            _last_item_height = ItemHeight;
+            _last_header_height = HeaderHeight;
+            _last_stretch = StretchColumns;
+        }
         (int first, int last) = VisibleRange();
-        foreach (int index in _realized.Keys.Where(index => index < first || index > last).ToArray())
+        _unrealize_scratch.Clear();
+        foreach (int index in _realized.Keys)
+        {
+            if (index < first || index > last)
+                _unrealize_scratch.Add(index);
+        }
+        foreach (int index in _unrealize_scratch)
             Unrealize(index);
         for (int index = first; index <= last; index++)
             Realize(index, items);
@@ -160,6 +188,7 @@ public sealed class UniformTilePanel : VirtualizingPanel
     protected override void OnItemsChanged(IReadOnlyList<object?> items, NotifyCollectionChangedEventArgs e)
     {
         base.OnItemsChanged(items, e);
+        _slots_dirty = true;
         int last_realized = _realized.Count == 0 ? -1 : _realized.Keys.Max();
         bool beyond_realized = e.Action switch
         {
@@ -208,17 +237,36 @@ public sealed class UniformTilePanel : VirtualizingPanel
 
     (int First, int Last) VisibleRange()
     {
-        if (_slots.Count == 0)
+        int count = _slots.Count;
+        if (count == 0)
             return (0, -1);
         double buffer = BufferRows * ItemHeight;
         double top = Math.Max(0, _viewport.Top) - buffer;
         double bottom = (_viewport.Height > 0 ? _viewport.Bottom : Math.Max(0, _viewport.Top) + ItemHeight * 8) + buffer;
-        int first = 0;
-        while (first < _slots.Count - 1 && _slots[first].Bottom <= top)
-            first++;
-        int last = first;
-        while (last < _slots.Count - 1 && _slots[last + 1].Top < bottom)
-            last++;
+
+        int lo = 0;
+        int hi = count - 1;
+        while (lo < hi)
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            if (_slots[mid].Bottom <= top)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        int first = lo;
+
+        lo = first;
+        hi = count - 1;
+        while (lo < hi)
+        {
+            int mid = lo + ((hi - lo + 1) >> 1);
+            if (_slots[mid].Top < bottom)
+                lo = mid;
+            else
+                hi = mid - 1;
+        }
+        int last = lo;
         return (first, last);
     }
 

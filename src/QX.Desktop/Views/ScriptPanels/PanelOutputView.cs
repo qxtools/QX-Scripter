@@ -28,6 +28,7 @@ public sealed class PanelOutputView : Decorator
             FontSize = Resource("QxFontSizeCodeSmall") as double? ?? 12
         };
         _editor.Options.AllowScrollBelowDocument = false;
+        _editor.Document.UndoStack.SizeLimit = 0;
         Child = _editor;
     }
 

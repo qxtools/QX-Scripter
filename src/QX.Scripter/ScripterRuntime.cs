@@ -64,7 +64,7 @@ public sealed class ScripterRuntime : IDisposable, IAsyncDisposable
                 ConfigurationPath = Path.Combine(ScripterPaths.Configuration, "mcp.json"),
                 Instructions = () => tools.Instructions,
                 RuntimeCapabilities = () => McpHost.RuntimeCapabilities
-            }, tools.Create().Concat(GameApiTools.Create(Api)), configuration);
+            }, () => tools.Create().Concat(GameApiTools.Create(Api)), configuration);
         }
         catch
         {

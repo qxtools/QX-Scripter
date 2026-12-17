@@ -114,7 +114,7 @@ public sealed class ShellCloseCoordinator
                 ? _workspace.ClearDraftsAsync(CancellationToken.None)
                 : _workspace.SaveDraftsAsync(includeModifiedFiles: true, CancellationToken.None));
             Step("seal drafts", _workspace.SealDrafts);
-            Step("stop mcp", _runtime.Mcp.Stop);
+            Step("stop mcp", _runtime.StopMcpIfReady);
             Step("release panic key", _panic.Dispose);
             Step("cancel lifetime", _lifetime.Cancel);
             await StepAsync("stop runs", () => BoundedAsync(_runs.WhenAllStoppedAsync(CancellationToken.None), RunStopBudget));

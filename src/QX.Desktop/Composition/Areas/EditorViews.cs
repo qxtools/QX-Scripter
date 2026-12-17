@@ -6,14 +6,14 @@ namespace Qx.Desktop.Composition.Areas;
 
 static class EditorViews
 {
-    public static void Register(ViewRegistry views, RoslynHostProvider hosts)
+    public static void Register(ViewRegistry views, Func<RoslynHostProvider> hosts)
     {
         ArgumentNullException.ThrowIfNull(views);
         ArgumentNullException.ThrowIfNull(hosts);
         views.Register<WorkspaceViewModel>(() =>
         {
             var editor = new WorkspaceView();
-            editor.Use(hosts);
+            editor.Use(hosts());
             return editor;
         });
     }

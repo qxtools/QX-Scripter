@@ -45,7 +45,8 @@ internal sealed class McpHost(
     private const int GiftDetailEntryLimit = 500;
     private const int CraftingAncillaryEntryLimit = 500;
 
-    private static readonly ApiTypeCatalog ApiTypes = new();
+    private static readonly Lazy<ApiTypeCatalog> ApiTypesLazy = new();
+    private static ApiTypeCatalog ApiTypes => ApiTypesLazy.Value;
     private static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly JsonSerializerOptions ProtocolJsonOptions =

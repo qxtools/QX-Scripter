@@ -8,6 +8,7 @@ namespace Qx.Presentation.Services.Library;
 
 public sealed class ScriptLibraryStore : IScriptLibrary, IDisposable
 {
+    readonly string _path;
     readonly AtomicJsonFile _file;
     readonly Dictionary<string, ScriptMeta> _scripts = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
@@ -15,19 +16,33 @@ public sealed class ScriptLibraryStore : IScriptLibrary, IDisposable
     readonly Dictionary<string, HashSet<string>> _community_approvals = new(StringComparer.Ordinal);
     IReadOnlyList<string>? _categories;
     LibrarySort _sort;
+    bool _loaded;
 
     public ScriptLibraryStore(IAppPaths paths, IUiDispatcher dispatcher, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        Load(paths.LibraryFile);
-        _file = new AtomicJsonFile(paths.LibraryFile, "library", "The script library could not be saved", Render, dispatcher, time);
+        _path = paths.LibraryFile;
+        _file = new AtomicJsonFile(_path, "library", "The script library could not be saved", Render, dispatcher, time);
+    }
+
+    void EnsureLoaded()
+    {
+        if (_loaded)
+            return;
+        _loaded = true;
+        Load(_path);
     }
 
     public LibrarySort Sort
     {
-        get => _sort;
+        get
+        {
+            EnsureLoaded();
+            return _sort;
+        }
         set
         {
+            EnsureLoaded();
             if (_sort == value)
                 return;
             _sort = value;
@@ -35,25 +50,34 @@ public sealed class ScriptLibraryStore : IScriptLibrary, IDisposable
         }
     }
 
-    public IReadOnlyList<string> Categories => _categories ??=
-        [.. _scripts.Values
-            .Select(meta => meta.Category?.Trim())
-            .Where(category => !string.IsNullOrWhiteSpace(category))
-            .Select(category => category!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(category => category, StringComparer.CurrentCulture)];
+    public IReadOnlyList<string> Categories
+    {
+        get
+        {
+            EnsureLoaded();
+            return _categories ??=
+                [.. _scripts.Values
+                    .Select(meta => meta.Category?.Trim())
+                    .Where(category => !string.IsNullOrWhiteSpace(category))
+                    .Select(category => category!)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(category => category, StringComparer.CurrentCulture)];
+        }
+    }
 
     public event Action? Changed;
 
     public bool IsCollapsed(string category)
     {
         ArgumentNullException.ThrowIfNull(category);
+        EnsureLoaded();
         return _collapsed.Contains(category);
     }
 
     public void SetCollapsed(string category, bool collapsed)
     {
         ArgumentNullException.ThrowIfNull(category);
+        EnsureLoaded();
         bool changed = collapsed ? _collapsed.Add(category) : _collapsed.Remove(category);
         if (changed)
             Save();
@@ -62,6 +86,7 @@ public sealed class ScriptLibraryStore : IScriptLibrary, IDisposable
     public ScriptMeta Get(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
+        EnsureLoaded();
         return _scripts.GetValueOrDefault(name, ScriptMeta.Empty);
     }
 
@@ -69,6 +94,7 @@ public sealed class ScriptLibraryStore : IScriptLibrary, IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(meta);
+        EnsureLoaded();
         if (meta.IsEmpty)
         {
             if (_scripts.Remove(name))
@@ -84,6 +110,7 @@ public sealed class ScriptLibraryStore : IScriptLibrary, IDisposable
     public void Remove(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
+        EnsureLoaded();
         bool ran = _runs.Remove(name);
         if (_scripts.Remove(name))
             Save();
@@ -95,6 +122,7 @@ public sealed class ScriptLibraryStore : IScriptLibrary, IDisposable
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentException.ThrowIfNullOrWhiteSpace(to);
+        EnsureLoaded();
         if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
             return;
         bool ran = _runs.Remove(from, out LastRun? run);
@@ -114,6 +142,7 @@ public sealed class ScriptLibraryStore : IScriptLibrary, IDisposable
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
+        EnsureLoaded();
         string wanted = to.Trim();
         int changed = 0;
         foreach (string name in _scripts.Keys.ToArray())
@@ -155,23 +184,28 @@ public sealed class ScriptLibraryStore : IScriptLibrary, IDisposable
         Changed?.Invoke();
     }
 
-    public Task FlushAsync(CancellationToken cancellationToken) => _file.FlushAsync(cancellationToken);
+    public Task FlushAsync(CancellationToken cancellationToken) =>
+        _loaded ? _file.FlushAsync(cancellationToken) : Task.CompletedTask;
 
-    public bool IsCommunityApproved(string id, string sha256) =>
-        _community_approvals.TryGetValue(id, out HashSet<string>? approved) && approved.Contains(sha256);
+    public bool IsCommunityApproved(string id, string sha256)
+    {
+        EnsureLoaded();
+        return _community_approvals.TryGetValue(id, out HashSet<string>? approved) && approved.Contains(sha256);
+    }
 
     public void ApproveCommunity(string id, string sha256)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         if (!IsCodeHash(sha256))
             throw new ArgumentException("A SHA-256 code hash is required.", nameof(sha256));
+        EnsureLoaded();
         if (!_community_approvals.TryGetValue(id, out HashSet<string>? approved))
             _community_approvals[id] = approved = new(StringComparer.Ordinal);
         if (approved.Add(sha256))
             _file.Schedule();
     }
 
-    public bool FlushNow(TimeSpan budget) => _file.FlushNow(budget);
+    public bool FlushNow(TimeSpan budget) => !_loaded || _file.FlushNow(budget);
 
     public void Dispose() => _file.Dispose();
 

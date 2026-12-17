@@ -602,9 +602,17 @@ public sealed partial class RoomFurniViewModel : ViewModelBase
         _progress_signal.Raise();
     }
 
-    void OnFloorItem(FloorItem item) => _items_signal.Raise();
+    void OnFloorItem(FloorItem item)
+    {
+        if (Selection.Count > 0 && Selection.Items.Any(row => row.ItemId == item.Id))
+            _items_signal.Raise();
+    }
 
-    void OnWallItem(WallItem item) => _items_signal.Raise();
+    void OnWallItem(WallItem item)
+    {
+        if (Selection.Count > 0 && Selection.Items.Any(row => row.ItemId == item.Id))
+            _items_signal.Raise();
+    }
 
     void OnSelectionChanged() => RefreshMenu();
 

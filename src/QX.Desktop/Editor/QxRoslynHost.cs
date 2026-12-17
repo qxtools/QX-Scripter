@@ -22,15 +22,19 @@ public sealed class QxRoslynHost : RoslynHost
                 Assembly.Load("RoslynPad.Editor.Avalonia")
             ],
             references: RoslynHostReferences.Empty.With(
-                assemblyPathReferences: FrameworkReferencePaths(),
-                assemblyReferences: ScriptEngine.ReferenceAssemblies,
+                references: ScriptEngine.GetEditorReferences(ResolveDocumentation),
                 imports: ScriptEngine.Imports))
     {
         _script_analyzer = new AnalyzerImageReference([ScriptEngine.CreateAnalyzer(messages)]);
     }
 
-    protected override IEnumerable<AnalyzerReference> GetSolutionAnalyzerReferences() =>
-        base.GetSolutionAnalyzerReferences().Append(_script_analyzer);
+    protected override IEnumerable<AnalyzerReference> GetSolutionAnalyzerReferences()
+    {
+        string features_dll = Path.Combine(AppContext.BaseDirectory, "Microsoft.CodeAnalysis.CSharp.Features.dll");
+        if (File.Exists(features_dll))
+            return base.GetSolutionAnalyzerReferences().Append(_script_analyzer);
+        return [_script_analyzer];
+    }
 
     protected override Project CreateProject(Solution solution, DocumentCreationArgs args, CompilationOptions compilationOptions, Project? previousProject = null)
     {
@@ -64,23 +68,23 @@ public sealed class QxRoslynHost : RoslynHost
         return solution.GetProject(id) ?? throw new InvalidOperationException("Failed to create the Roslyn project.");
     }
 
-    static IEnumerable<string> FrameworkReferencePaths()
+    static DocumentationProvider? ResolveDocumentation(string pathOrName)
     {
-        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is not string trusted)
-            return [];
-        return trusted.Split(Path.PathSeparator).Where(path =>
+        if (string.IsNullOrEmpty(pathOrName))
+            return null;
+        string? xml = null;
+        if (pathOrName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
         {
-            string name = Path.GetFileNameWithoutExtension(path);
-            if (name.StartsWith("QX.", StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("RoslynPad", StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("Avalonia", StringComparison.OrdinalIgnoreCase))
-                return false;
-            bool wanted = name is "netstandard" or "mscorlib" or "System"
-                || name.StartsWith("System.", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("Microsoft.CSharp", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("Microsoft.VisualBasic", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("Microsoft.Win32", StringComparison.OrdinalIgnoreCase);
-            return wanted && File.Exists(path);
-        });
+            string candidate = Path.ChangeExtension(pathOrName, ".xml");
+            if (File.Exists(candidate))
+                xml = candidate;
+        }
+        else
+        {
+            string candidate = Path.Combine(AppContext.BaseDirectory, pathOrName + ".xml");
+            if (File.Exists(candidate))
+                xml = candidate;
+        }
+        return xml is not null ? XmlDocumentationProvider.CreateFromFile(xml) : null;
     }
 }

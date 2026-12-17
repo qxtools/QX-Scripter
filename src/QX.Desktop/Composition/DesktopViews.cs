@@ -7,9 +7,10 @@ namespace Qx.Desktop.Composition;
 
 public static class DesktopViews
 {
-    public static void RegisterAll(ViewRegistry views, RoslynHostProvider hosts)
+    public static void RegisterAll(ViewRegistry views, Func<RoslynHostProvider> hosts)
     {
         ArgumentNullException.ThrowIfNull(views);
+        ArgumentNullException.ThrowIfNull(hosts);
         views
             .Register<ConfirmDialogViewModel>(static () => new ConfirmDialogView())
             .Register<SaveChangesDialogViewModel>(static () => new SaveChangesDialogView())
