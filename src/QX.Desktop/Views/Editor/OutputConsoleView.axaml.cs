@@ -66,6 +66,7 @@ public sealed partial class OutputConsoleView : UserControl
     {
         base.OnLoaded(e);
         Attach();
+        ScheduleScroll();
     }
 
     public void Release()
@@ -97,6 +98,13 @@ public sealed partial class OutputConsoleView : UserControl
     {
         if (_console is not { } console || _scroller is not { } scroller)
             return;
+        bool offset_changed = Math.Abs(args.OffsetDelta.Y) >= 0.5;
+        if (console.IsFollowing && !offset_changed)
+        {
+            if (args.ExtentDelta.Y > 0 || Math.Abs(args.ViewportDelta.Y) >= 0.5)
+                ScheduleScroll();
+            return;
+        }
         double distance = scroller.Extent.Height - scroller.Viewport.Height - scroller.Offset.Y;
         console.IsFollowing = distance <= FollowSlack;
     }
@@ -142,8 +150,13 @@ public sealed partial class OutputConsoleView : UserControl
         Lines.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
     }
 
-    void ApplyCollapse() =>
-        CollapseGlyph.Kind = _console?.IsCollapsed == true ? IconKind.ChevronUp : IconKind.ChevronDown;
+    void ApplyCollapse()
+    {
+        bool collapsed = _console?.IsCollapsed == true;
+        CollapseGlyph.Kind = collapsed ? IconKind.ChevronUp : IconKind.ChevronDown;
+        if (!collapsed)
+            ScheduleScroll();
+    }
 
     void ApplyProblems() =>
         Problems.Tone = _console is { HasErrors: true } ? StatusTone.Danger : StatusTone.Warning;
@@ -153,7 +166,7 @@ public sealed partial class OutputConsoleView : UserControl
         if (_scheduled || _console is not { IsFollowing: true })
             return;
         _scheduled = true;
-        Dispatcher.UIThread.Post(ScrollToEnd, DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(ScrollToEnd, DispatcherPriority.Loaded);
     }
 
     void ScrollToEnd()

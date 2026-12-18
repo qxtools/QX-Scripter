@@ -133,6 +133,7 @@ internal sealed class ScripterMcpTools(IMcpHost host, Func<McpConfig> config)
             Description = "Send a packet to the server by message name with the given field values (int/string/bool).",
             InputSchema = SchemaWithValues(("name", "string", "outgoing message name")),
             Annotations = OpenDestructiveWrite,
+            Capability = McpCapability.Execute,
             Handler = (args, ct) => Task.FromResult(_host.SendToServer(Str(args, "name"), Values(args)))
         },
         new McpTool
@@ -141,6 +142,7 @@ internal sealed class ScripterMcpTools(IMcpHost host, Func<McpConfig> config)
             Description = "Send a packet to the client by message name with the given field values (int/string/bool).",
             InputSchema = SchemaWithValues(("name", "string", "incoming message name")),
             Annotations = ClosedDestructiveWrite,
+            Capability = McpCapability.Execute,
             Handler = (args, ct) => Task.FromResult(_host.SendToClient(Str(args, "name"), Values(args)))
         },
         new McpTool
@@ -756,6 +758,7 @@ internal sealed class ScripterMcpTools(IMcpHost host, Func<McpConfig> config)
             Description = "Remove room controller rights from a user by id (room owner only).",
             InputSchema = Schema(("id", "id", "user id")),
             Annotations = OpenDestructiveWrite,
+            Capability = McpCapability.Execute,
             Handler = (args, ct) => Task.FromResult(_host.RemoveRights(Long(args, "id")))
         },
         new McpTool

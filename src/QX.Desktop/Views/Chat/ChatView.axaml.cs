@@ -61,6 +61,13 @@ public sealed partial class ChatView : UserControl
     {
         if (_page is not { } page || _scroller is not { } scroller)
             return;
+        bool offset_changed = Math.Abs(args.OffsetDelta.Y) >= 0.5;
+        if (page.IsFollowing && !offset_changed)
+        {
+            if (args.ExtentDelta.Y > 0 || Math.Abs(args.ViewportDelta.Y) >= 0.5)
+                ScheduleScroll();
+            return;
+        }
         double distance = scroller.Extent.Height - scroller.Viewport.Height - scroller.Offset.Y;
         page.IsFollowing = distance <= FollowSlack;
     }
@@ -76,7 +83,7 @@ public sealed partial class ChatView : UserControl
         if (_scheduled || _page is not { IsFollowing: true })
             return;
         _scheduled = true;
-        Dispatcher.UIThread.Post(ScrollToEnd, DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(ScrollToEnd, DispatcherPriority.Loaded);
     }
 
     void ScrollToEnd()

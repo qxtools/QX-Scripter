@@ -244,7 +244,9 @@ public sealed partial class CommunityViewModel : PageViewModel
             if (run)
             {
                 var document = _files.OpenCommunity(current);
-                if (!document.HasUi)
+                if (document.HasUi)
+                    document.ActivatePanel(restart: true);
+                else
                     document.Run.Start(null, false);
             }
             else

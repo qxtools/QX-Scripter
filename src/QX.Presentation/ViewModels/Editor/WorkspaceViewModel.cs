@@ -281,8 +281,9 @@ public sealed partial class WorkspaceViewModel : PageViewModel, IApiInsertTarget
             return;
         }
         if (document.HasUi)
-            return;
-        document.Run.Start(null, panelMode: document.PanelMode);
+            document.ActivatePanel(restart: true);
+        else
+            document.Run.Start(null, panelMode: document.PanelMode);
     }
 
     [RelayCommand]

@@ -130,7 +130,7 @@ public sealed class RunButton : Button
         PseudoClasses.Set(":busy", state is RunButtonState.Compiling or RunButtonState.Stopping);
         PseudoClasses.Set(":active", state != RunButtonState.Idle);
         PseudoClasses.Set(":keycap", PanelMode
-            ? state is RunButtonState.Compiling or RunButtonState.Running or RunButtonState.Ready
+            ? state is RunButtonState.Idle or RunButtonState.Compiling or RunButtonState.Running or RunButtonState.Ready
             : state is RunButtonState.Idle or RunButtonState.Running);
         Label = state switch
         {
@@ -138,12 +138,12 @@ public sealed class RunButton : Button
             RunButtonState.Running => "Stop",
             RunButtonState.Ready => PanelMode ? "Stop" : "Ready",
             RunButtonState.Stopping => "Stopping",
-            _ => PanelMode ? "UI mode" : "Run"
+            _ => "Run"
         };
-        Glyph = state == RunButtonState.Idle ? PanelMode ? IconKind.PanelView : IconKind.Play : IconKind.Stop;
+        Glyph = state == RunButtonState.Idle ? IconKind.Play : IconKind.Stop;
         Command = state switch
         {
-            RunButtonState.Idle => PanelMode ? null : RunCommand,
+            RunButtonState.Idle => RunCommand,
             RunButtonState.Compiling when PanelMode => StopCommand,
             RunButtonState.Running or RunButtonState.Ready => StopCommand,
             _ => null

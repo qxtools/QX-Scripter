@@ -93,9 +93,24 @@ public sealed class AtomicJsonFile : IDisposable
 
     void Write(string json)
     {
-        string staging = _path + ".tmp";
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        File.WriteAllText(staging, json);
-        File.Move(staging, _path, overwrite: true);
+        string staging = $"{_path}.{Environment.ProcessId}.{Guid.NewGuid().ToString("N")[..8]}.tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            File.WriteAllText(staging, json);
+            File.Move(staging, _path, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(staging))
+                    File.Delete(staging);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+            }
+            throw;
+        }
     }
 }

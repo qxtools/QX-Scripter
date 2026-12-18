@@ -77,8 +77,6 @@ public sealed partial class ScriptDocument : ObservableObject, IRunSource, IDisp
 
     public CommunityOrigin? Community { get; internal set; }
 
-    internal bool ActivationDeferred { get; set; }
-
     public string StatusText => Run.IsArmedIdle && Run.IsAlive ? "ready" : Run.State switch
     {
         ScriptRunState.Compiling => "compiling…",
@@ -249,7 +247,7 @@ public sealed partial class ScriptDocument : ObservableObject, IRunSource, IDisp
 
     public void ActivatePanel(bool restart = false)
     {
-        if (!HasUi || IsClosed || _disposed || _refreshing || ActivationDeferred || _panel_stopped && !restart)
+        if (!HasUi || IsClosed || _disposed || _refreshing || _panel_stopped && !restart)
             return;
         if (Run.IsAlive && (restart || !string.Equals(Run.StartedCode, Text, StringComparison.Ordinal)))
         {
@@ -346,12 +344,9 @@ public sealed partial class ScriptDocument : ObservableObject, IRunSource, IDisp
         SeedConsole();
         if (!HasUi && PanelMode)
             PanelMode = false;
+        if (discovered && HasUi)
+            SetPanelMode(true);
         if (PanelMode)
             Panel.Rebuild(text);
-        if (discovered && HasUi)
-        {
-            SetPanelMode(true);
-            ActivatePanel();
-        }
     }
 }
