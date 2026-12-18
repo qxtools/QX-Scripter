@@ -4,32 +4,32 @@
     "net10.0": {
       "QX": {
         "type": "Direct",
-        "requested": "[0.1.8, )",
-        "resolved": "0.1.8",
-        "contentHash": "zZxHo8Hsf7zW8I0j5RLhtky50YOTobjJj8Alkf7/sdcEwBaSDgwVbgqs2TtEq4UiMGO0Qh9ibJOX7s65ygcTMQ==",
+        "requested": "[0.1.9, )",
+        "resolved": "0.1.9",
+        "contentHash": "9HxbzluhLwyy24xRUpcKcBIGsCtzl6A+HkLqdz+M10dujdkCB+HmmGmGI7Rqo5aF+Xp+hCB4dTrsjZo108m0Fg==",
         "dependencies": {
           "NodaTime": "3.3.5",
-          "QX.Core": "0.1.8",
+          "QX.Core": "0.1.9",
           "SharpCompress": "0.50.0"
         }
       },
       "QX.Mcp": {
         "type": "Direct",
-        "requested": "[0.1.8, )",
-        "resolved": "0.1.8",
-        "contentHash": "9ULjVlzJu5mvlPlRLrm+IDGXPCa3AnBiag7Yl9d7iGYO+ZbO6dyHUMXOZzYsSzuFjzFWxMrQ9U0NZaml2oux0Q==",
+        "requested": "[0.1.9, )",
+        "resolved": "0.1.9",
+        "contentHash": "/WWVwOhR15oObXZvaO/Yf//nCmzr5y/AFxl83mRxCXlyLl6m6WglvOIfGg9pKbPe1QhsfldLllWczEgdqauSnw==",
         "dependencies": {
-          "QX": "0.1.8"
+          "QX": "0.1.9"
         }
       },
       "QX.Scripting": {
         "type": "Direct",
-        "requested": "[0.1.8, )",
-        "resolved": "0.1.8",
-        "contentHash": "TNb1uHKk50jYV70x8fnSiqJBjcR4FDGnIuKyQxtv1LM/NNvqjlXrTkSWnJCvZOuE/cAOvq3X4Gjh368a9XcDHg==",
+        "requested": "[0.1.9, )",
+        "resolved": "0.1.9",
+        "contentHash": "CgtAXWRZLGD9bHJ68Krbypfd3TksUwupl3Es1OH0ZPNHlX9VL2NKLJcL29CNILvk5mTPHMOng7B+qvVh2Vc/Xw==",
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp.Scripting": "5.3.0",
-          "QX": "0.1.8"
+          "QX": "0.1.9"
         }
       },
       "Microsoft.CodeAnalysis.Analyzers": {
@@ -81,8 +81,8 @@
       },
       "QX.Core": {
         "type": "Transitive",
-        "resolved": "0.1.8",
-        "contentHash": "m8WkMf5G+vRHjeFSs676UEyFWgIjgipQCJ77QoSEiOGzGEuqVT/E2SL7jupWz5rG9H2DolW4NO8tjDJoxQpyww=="
+        "resolved": "0.1.9",
+        "contentHash": "qqWBpr/tH/Yl7XXQ9LC5jxLTgBoEBPZITRIcYHTG/M5VkhrBg3OiyQY3sDCG5y8Pu0PkroWQLHmTvLj0UAndvg=="
       },
       "SharpCompress": {
         "type": "Transitive",
