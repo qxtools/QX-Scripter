@@ -18,7 +18,7 @@
   },
   "compatibility": {
     "systems": ["Windows", "Linux", "Mac"],
-    "clients": ["Flash", "HTML5"]
+    "clients": ["Flash"]
   },
   "submissionDate": "14-09-2026 21:00:00",
   "updateDate": "@UPDATED@",
