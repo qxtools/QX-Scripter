@@ -105,6 +105,6 @@ public sealed class EditorBufferAdapter : IScriptTextBuffer, IDisposable
     void OnTextChanged(object? sender, EventArgs args)
     {
         if (!_replacing)
-            _document.NoteEdited();
+            _document.NoteUserEdited();
     }
 }

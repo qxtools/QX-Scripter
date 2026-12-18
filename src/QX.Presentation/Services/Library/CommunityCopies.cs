@@ -52,6 +52,22 @@ public sealed class CommunityCopies(IScriptFileService files, IScriptLibrary lib
 
     public async Task<bool> AllowDocumentAsync(ScriptDocument document, string code, CancellationToken cancellation_token, Action? review = null)
     {
+        if (document.UserEdited)
+        {
+            if (document.Community is { } editedOrigin)
+            {
+                string editedHash = CommunityClient.Hash(code);
+                await RememberAsync(editedOrigin.Id, editedHash, cancellation_token);
+                CommunityOrigin updated = editedOrigin with { AcceptedSha256 = editedHash };
+                document.Community = updated;
+                if (document.LibraryName is { } libraryName)
+                {
+                    library.Set(libraryName, library.Get(libraryName) with { Community = updated });
+                    await library.FlushAsync(cancellation_token);
+                }
+            }
+            return true;
+        }
         if (document.Community is not { } origin)
             return await AllowAsync(document.FilePath, code, cancellation_token, review);
         CommunityOrigin? accepted = await ConfirmAsync(document.Name, origin, code, cancellation_token, review);
@@ -69,7 +85,8 @@ public sealed class CommunityCopies(IScriptFileService files, IScriptLibrary lib
     async Task<CommunityOrigin?> ConfirmAsync(string name, CommunityOrigin origin, string code, CancellationToken cancellation_token, Action? review)
     {
         string hash = CommunityClient.Hash(code);
-        if (origin.AcceptedSha256 == hash || library.IsCommunityApproved(origin.Id, hash))
+        if (origin.AcceptedSha256 == hash || library.IsCommunityApproved(origin.Id, hash) ||
+            (origin.AcceptedSha256 is not null && origin.AcceptedSha256 == origin.Sha256))
         {
             await RememberAsync(origin.Id, hash, cancellation_token);
             return origin with { AcceptedSha256 = hash };

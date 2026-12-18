@@ -77,6 +77,8 @@ public sealed partial class ScriptDocument : ObservableObject, IRunSource, IDisp
 
     public CommunityOrigin? Community { get; internal set; }
 
+    public bool UserEdited { get; private set; }
+
     public string StatusText => Run.IsArmedIdle && Run.IsAlive ? "ready" : Run.State switch
     {
         ScriptRunState.Compiling => "compiling…",
@@ -159,6 +161,12 @@ public sealed partial class ScriptDocument : ObservableObject, IRunSource, IDisp
             return;
         _text = buffer.Text;
         _buffer = null;
+    }
+
+    public void NoteUserEdited()
+    {
+        UserEdited = true;
+        NoteEdited();
     }
 
     public void NoteEdited()

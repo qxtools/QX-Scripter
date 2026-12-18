@@ -91,6 +91,7 @@ public sealed partial class ScriptRunController : ObservableObject
     long _epoch;
     long _stop_version;
     bool _restarting;
+    bool _authorizing;
 
     public ScriptRunController(
         IRunSource source,
@@ -168,20 +169,13 @@ public sealed partial class ScriptRunController : ObservableObject
 
     public RunStartOutcome Start(string? pressedButton, bool panelMode)
     {
-        if (IsAlive || _source.IsClosed || _lifetime.IsCancellationRequested)
+        if (IsAlive || _authorizing || _source.IsClosed || _lifetime.IsCancellationRequested)
             return RunStartOutcome.AlreadyAlive;
         var frame = new RunFrame(++_epoch, CancellationTokenSource.CreateLinkedTokenSource(_lifetime), panelMode || _source.HasUi);
         _frame = frame;
         _armed = null;
-        _errors.Clear();
-        PanelArmed = false;
-        BusyHandlers = 0;
-        StartedAt = _time.GetUtcNow();
-        FinishedAt = null;
-        State = ScriptRunState.Compiling;
-        _hooks.RecordStarted(_time.GetLocalNow());
+        _authorizing = true;
         Completion = RunAsync(frame, pressedButton);
-        Started?.Invoke();
         return RunStartOutcome.Started;
     }
 
@@ -193,9 +187,10 @@ public sealed partial class ScriptRunController : ObservableObject
 
     bool Stop()
     {
-        if (!IsAlive || _frame is not { } frame)
+        if ((!IsAlive && !_authorizing) || _frame is not { } frame)
             return false;
-        State = ScriptRunState.Stopping;
+        if (IsAlive)
+            State = ScriptRunState.Stopping;
         frame.Source.CancelAsync().Observe("scripts");
         return true;
     }
@@ -242,19 +237,34 @@ public sealed partial class ScriptRunController : ObservableObject
         string file_name = _source.FilePath ?? ScriptFileName.Normalize(_source.Name) + ScriptFileName.Extension;
         string identity = _source.FilePath is { } path ? Path.GetFullPath(path) : _source.ExecutionIdentity;
         string code = _source.Text;
-        StartedCode = code;
         IDisposable? link = null;
         ScriptRunState terminal = ScriptRunState.Faulted;
+        bool authorized = false;
+        bool started_panel = false;
         try
         {
-            Output.Clear();
-            if (frame.PanelMode)
-                _panel.BeginStarting(pressed_button);
-            if (!await _hooks.AllowRunAsync(code, frame.Source.Token))
+            bool allowed = await _hooks.AllowRunAsync(code, frame.Source.Token);
+            _authorizing = false;
+            if (!allowed || frame.Source.IsCancellationRequested)
             {
-                terminal = ScriptRunState.Stopped;
                 frame.PublishTerminal();
                 return;
+            }
+            authorized = true;
+            StartedCode = code;
+            _errors.Clear();
+            PanelArmed = false;
+            BusyHandlers = 0;
+            StartedAt = _time.GetUtcNow();
+            FinishedAt = null;
+            State = ScriptRunState.Compiling;
+            _hooks.RecordStarted(_time.GetLocalNow());
+            Started?.Invoke();
+            Output.Clear();
+            if (frame.PanelMode)
+            {
+                _panel.BeginStarting(pressed_button);
+                started_panel = true;
             }
             await _hooks.SaveBeforeRunAsync(code, frame.Source.Token);
             ScriptExecutionResult result = await _scripts.RunAsync(new ScriptExecutionRequest
@@ -308,16 +318,24 @@ public sealed partial class ScriptRunController : ObservableObject
         finally
         {
             link?.Dispose();
-            _hooks.RecordFinished(terminal);
-            if (ReferenceEquals(_frame, frame))
+            _authorizing = false;
+            if (authorized)
             {
-                _armed = null;
-                PanelArmed = false;
-                BusyHandlers = 0;
-                FinishedAt = _time.GetUtcNow();
-                State = terminal;
-                if (frame.PanelMode)
-                    _panel.EndStarting(pressed_button);
+                _hooks.RecordFinished(terminal);
+                if (ReferenceEquals(_frame, frame))
+                {
+                    _armed = null;
+                    PanelArmed = false;
+                    BusyHandlers = 0;
+                    FinishedAt = _time.GetUtcNow();
+                    State = terminal;
+                    if (started_panel)
+                        _panel.EndStarting(pressed_button);
+                }
+            }
+            else if (ReferenceEquals(_frame, frame))
+            {
+                _frame = null;
             }
             frame.Source.Dispose();
         }

@@ -81,7 +81,7 @@ public sealed partial class ScriptEditorView : UserControl
         DataContext = document;
         Apply(preferences);
         preferences.PropertyChanged += OnPreferencesChanged;
-        Plain.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition("C#");
+        Plain.SyntaxHighlighting = QxEditorColors.CreateCSharpHighlighting(TokenColor);
         var textDocument = new AvaloniaEdit.Document.TextDocument(document.Text);
         textDocument.UndoStack.SizeLimit = 200;
         Plain.Document = textDocument;
@@ -113,6 +113,8 @@ public sealed partial class ScriptEditorView : UserControl
     protected override void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
+        if (ReferenceEquals(_surface, Plain))
+            Plain.SyntaxHighlighting = QxEditorColors.CreateCSharpHighlighting(TokenColor);
         if (_released || _started || _document is null || _hosts is null)
             return;
         _started = true;
@@ -313,6 +315,7 @@ public sealed partial class ScriptEditorView : UserControl
             code.TextArea.TextView.Redraw();
             return;
         }
+        Plain.SyntaxHighlighting = QxEditorColors.CreateCSharpHighlighting(TokenColor);
         _surface?.TextArea.TextView.Redraw();
     }
 
