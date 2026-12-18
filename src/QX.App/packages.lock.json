@@ -4,23 +4,23 @@
     "net10.0": {
       "QX": {
         "type": "Direct",
-        "requested": "[0.1.9, )",
-        "resolved": "0.1.9",
-        "contentHash": "9HxbzluhLwyy24xRUpcKcBIGsCtzl6A+HkLqdz+M10dujdkCB+HmmGmGI7Rqo5aF+Xp+hCB4dTrsjZo108m0Fg==",
+        "requested": "[0.1.10, )",
+        "resolved": "0.1.10",
+        "contentHash": "gBMkDVgA3Oh6ifoLyZMZKJI4RA9DEassi6DYTsHw0mewU9x+W+N+SIBJnfVFAa4j/rVddr9+5OU3BoZonXmQ9Q==",
         "dependencies": {
           "NodaTime": "3.3.5",
-          "QX.Core": "0.1.9",
+          "QX.Core": "0.1.10",
           "SharpCompress": "0.50.0"
         }
       },
       "QX.Scripting": {
         "type": "Direct",
-        "requested": "[0.1.9, )",
-        "resolved": "0.1.9",
-        "contentHash": "CgtAXWRZLGD9bHJ68Krbypfd3TksUwupl3Es1OH0ZPNHlX9VL2NKLJcL29CNILvk5mTPHMOng7B+qvVh2Vc/Xw==",
+        "requested": "[0.1.10, )",
+        "resolved": "0.1.10",
+        "contentHash": "uWpkOOGWpDGZljrtOwQtg74JBSlP8AxDkR7/C80DBmXsddqwx7gYafHR65KGb1oncAgureMHMKuYmN4GDm1OvQ==",
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp.Scripting": "5.3.0",
-          "QX": "0.1.9"
+          "QX": "0.1.10"
         }
       },
       "Microsoft.CodeAnalysis.Analyzers": {
@@ -72,15 +72,15 @@
       },
       "QX.Core": {
         "type": "Transitive",
-        "resolved": "0.1.9",
-        "contentHash": "qqWBpr/tH/Yl7XXQ9LC5jxLTgBoEBPZITRIcYHTG/M5VkhrBg3OiyQY3sDCG5y8Pu0PkroWQLHmTvLj0UAndvg=="
+        "resolved": "0.1.10",
+        "contentHash": "0x7CRStSNRPF0uHehDrHS0k7ORas9Km/PtJNuVfXgvJJtp5Y8O1AcTqd1MxkiWeyoMTWp1NiVn+KxxlIr6vfkg=="
       },
       "QX.Mcp": {
         "type": "Transitive",
-        "resolved": "0.1.9",
-        "contentHash": "/WWVwOhR15oObXZvaO/Yf//nCmzr5y/AFxl83mRxCXlyLl6m6WglvOIfGg9pKbPe1QhsfldLllWczEgdqauSnw==",
+        "resolved": "0.1.10",
+        "contentHash": "2D4MpOW+SUa/+O77+MvV+UsS9RzWeCyLNvAAqc+u2jFSQKcM0MWmq3Tj4W2rOTHXCHrrv6kiS5PXFgr3IKzQRg==",
         "dependencies": {
-          "QX": "0.1.9"
+          "QX": "0.1.10"
         }
       },
       "SharpCompress": {
@@ -91,9 +91,9 @@
       "qx.scripter": {
         "type": "Project",
         "dependencies": {
-          "QX": "[0.1.9, )",
-          "QX.Mcp": "[0.1.9, )",
-          "QX.Scripting": "[0.1.9, )"
+          "QX": "[0.1.10, )",
+          "QX.Mcp": "[0.1.10, )",
+          "QX.Scripting": "[0.1.10, )"
         }
       }
     },
